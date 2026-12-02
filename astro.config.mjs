@@ -4,7 +4,7 @@ import sitemap from '@astrojs/sitemap';
 import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
-  site: 'https://kotha-boli.vercel.app',
+  site: 'https://kothaboli.navojatralabs.com',
   output: 'static',
   integrations: [react(), sitemap()],
   vite: {

@@ -1,0 +1,8 @@
+.git
+node_modules
+dist
+.astro
+test-results
+playwright-report
+blob-report
+Bangla_Speech_Rehab_Internal_Abstract.docx

@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://kotha-boli.vercel.app/sitemap-index.xml
+Sitemap: https://kothaboli.navojatralabs.com/sitemap-index.xml

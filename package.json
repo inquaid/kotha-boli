@@ -5,6 +5,9 @@
   "private": true,
   "description": "Bangla post-stroke home speech rehabilitation web platform (Aethermind 2026 Round 1 static frontend)",
   "license": "MIT",
+  "engines": {
+    "node": ">=22.23.4"
+  },
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",

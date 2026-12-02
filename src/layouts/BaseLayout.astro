@@ -15,7 +15,7 @@ const {
   canonicalPath = Astro.url.pathname,
 } = Astro.props;
 
-const siteOrigin = Astro.site?.toString().replace(/\/$/, '') ?? 'https://kotha-boli.vercel.app';
+const siteOrigin = Astro.site?.toString().replace(/\/$/, '') ?? 'https://kothaboli.navojatralabs.com';
 const canonicalURL = `${siteOrigin}${canonicalPath === '/' ? '/' : canonicalPath.replace(/\/$/, '')}`;
 const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
 

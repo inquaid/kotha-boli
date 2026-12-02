@@ -8,7 +8,7 @@ test.describe('Kotha Boli Round 1 Static Frontend', () => {
     await page.goto('/');
     await expect(page).toHaveTitle(/Kotha Boli/);
     await expect(page.locator('h1')).toContainText('Bangla home speech rehab');
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kotha-boli.vercel.app/');
+    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kothaboli.navojatralabs.com/');
     await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

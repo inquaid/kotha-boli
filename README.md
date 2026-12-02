@@ -83,7 +83,11 @@ flowchart TD
 
 ```text
 .
+├── .dockerignore                    # Keeps build context minimal (excludes node_modules, dist, docs)
+├── .node-version                    # Pins Node 24 (>= 22.23.4 required by Astro 7)
+├── Dockerfile                       # Multi-stage Node 24 build -> Nginx 1.27 static container
 ├── astro.config.mjs                 # Astro static config, React islands, Tailwind v4, sitemap
+├── deploy/nginx.conf                # Clean Astro route resolution & static asset cache headers
 ├── playwright.config.ts             # Desktop Chrome + Pixel 7 mobile E2E test configuration
 ├── public/
 │   ├── audio/bn/*.mp3               # Static Bangla voice cues for setup, vowels, stops & words
@@ -133,7 +137,7 @@ npx playwright install chromium
 npx playwright test
 ```
 
-Production builds output pure static HTML/CSS/JS bundles to `dist/` (deployable directly to Vercel with zero server runtime).
+Production builds output pure static HTML/CSS/JS bundles to `dist/`, configured for `https://kothaboli.navojatralabs.com`. For **Hostinger KVM 1 + Coolify**, deploy with **Build pack: `Dockerfile`** (which builds `dist/` using `node:24-alpine` and serves static assets via `nginx:1.27-alpine` on port `80` behind Coolify's automatic Traefik HTTPS proxy).
 
 ---
 
