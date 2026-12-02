@@ -1,0 +1,171 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description: string;
+  lang?: 'bn' | 'en';
+  canonicalPath?: string;
+}
+
+const {
+  title,
+  description,
+  lang = 'en',
+  canonicalPath = Astro.url.pathname,
+} = Astro.props;
+
+const siteOrigin = Astro.site?.toString().replace(/\/$/, '') ?? 'https://kotha-boli.vercel.app';
+const canonicalURL = `${siteOrigin}${canonicalPath === '/' ? '/' : canonicalPath.replace(/\/$/, '')}`;
+const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'MedicalWebPage',
+  name: title,
+  description,
+  url: canonicalURL,
+  inLanguage: ['bn-BD', 'en'],
+  about: {
+    '@type': 'MedicalCondition',
+    name: 'Post-stroke aphasia and dysarthria speech rehabilitation',
+  },
+  mainEntity: {
+    '@type': 'WebApplication',
+    name: 'Kotha Boli',
+    applicationCategory: 'HealthApplication',
+    operatingSystem: 'Any (Mobile Web / PWA)',
+    description:
+      'Non-diagnostic Bangla home speech practice platform for stroke survivors, family caregivers, and speech-language therapists.',
+  },
+};
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#0B5D57" />
+
+    <link rel="canonical" href={canonicalURL} />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonicalURL} />
+    <meta property="og:site_name" content="Kotha Boli" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+  </head>
+  <body class="min-h-screen flex flex-col bg-background text-foreground">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+    >
+      Skip to main content
+    </a>
+
+    <header class="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur-sm">
+      <div class="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2 sm:gap-4 sm:px-6 sm:py-3">
+        <a
+          href="/"
+          class="flex shrink-0 items-center gap-2 whitespace-nowrap text-foreground hover:text-primary transition-colors"
+        >
+          <img
+            src="/favicon.svg"
+            alt=""
+            width="28"
+            height="28"
+            class="size-7 shrink-0 rounded-lg"
+            aria-hidden="true"
+          />
+          <span class="font-semibold tracking-tight text-sm sm:text-lg" translate="no">
+            Kotha Boli
+          </span>
+          <span class="hidden md:inline font-bengali text-sm font-medium text-muted-foreground">
+            কথা বলি
+          </span>
+        </a>
+
+        <nav aria-label="Primary navigation" class="flex items-center gap-1 sm:gap-2">
+          <a
+            href="/"
+            aria-current={currentPath === '/' ? 'page' : undefined}
+            class:list={[
+              'inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+              currentPath === '/'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-foreground hover:bg-muted',
+            ]}
+          >
+            Overview
+          </a>
+          <a
+            href="/practice"
+            aria-current={currentPath === '/practice' ? 'page' : undefined}
+            class:list={[
+              'inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+              currentPath === '/practice'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-foreground hover:bg-muted',
+            ]}
+          >
+            Patient App
+          </a>
+          <a
+            href="/therapist"
+            aria-current={currentPath === '/therapist' ? 'page' : undefined}
+            class:list={[
+              'inline-flex min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+              currentPath === '/therapist'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-foreground hover:bg-muted',
+            ]}
+          >
+            Therapist
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="flex-1">
+      <slot />
+    </main>
+
+    <footer class="border-t border-border bg-card">
+      <div class="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p>
+          <span translate="no" class="font-semibold text-foreground">Kotha Boli</span> — Bangla Post-Stroke Home Speech Practice (Aethermind 2026 Medical &amp; Healthcare, UN SDG Target 3.8)
+        </p>
+        <p>
+          Round 1 Static Mockup — Non-diagnostic practice tool (MIT License)
+        </p>
+      </div>
+    </footer>
+
+    <script is:inline>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+    </script>
+  </body>
+</html>

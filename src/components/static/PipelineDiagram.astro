@@ -1,0 +1,52 @@
+---
+// Static zero-JS diagram explaining the planned Two-Track DSP + Bangla speech pipeline
+---
+
+<div class="rounded-xl border border-border bg-card p-5 sm:p-6">
+  <div class="flex flex-col gap-5">
+    <div class="flex flex-col gap-1">
+      <h3 class="text-base font-semibold text-foreground">
+        Two-Track Speech Pipeline (Dec 11 Server Architecture)
+      </h3>
+      <p class="text-sm text-muted-foreground">
+        Budget Android browsers disable WebRTC DSP flags (echo cancellation, noise suppression, AGC) and stream AudioWorklet WAV / 64 kbps Opus, receiving under 5 KB JSON feedback.
+      </p>
+    </div>
+
+    <div class="grid gap-4 md:grid-cols-2">
+      <div class="rounded-lg border border-border bg-background p-4">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-semibold text-primary">Track 1: Denoised Speech</span>
+          <span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+            Word-Finding &amp; Pace
+          </span>
+        </div>
+        <ol class="mt-3 flex flex-col gap-2 text-sm text-foreground">
+          <li>1. 48 kHz <code class="rounded bg-muted px-1.5 py-0.5 text-xs">DeepFilterNet</code> removes ceiling fan and street noise</li>
+          <li>2. Downsample to 16 kHz <code class="rounded bg-muted px-1.5 py-0.5 text-xs">silero-vad</code> for pause ratio &amp; speech rate</li>
+          <li>3. Score prompt targets with <code class="rounded bg-muted px-1.5 py-0.5 text-xs">Wav2Vec2</code> soft-window CTC + constrained <code class="rounded bg-muted px-1.5 py-0.5 text-xs">BanglaASR</code></li>
+        </ol>
+        <p class="mt-3 text-xs text-muted-foreground">
+          Why not Whisper? Whisper silently rewrites slurred errors into standard words; soft CTC scores the actual attempt and dialect neighbors (<span class="font-bengali">পানি / জল / হানি</span>).
+        </p>
+      </div>
+
+      <div class="rounded-lg border border-border bg-background p-4">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-sm font-semibold text-primary">Track 2: Raw Audio (80 Hz HPF)</span>
+          <span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+            Vocal Physics &amp; Stops
+          </span>
+        </div>
+        <ol class="mt-3 flex flex-col gap-2 text-sm text-foreground">
+          <li>1. Bypasses neural denoisers so glottal irregularity and jitter stay intact</li>
+          <li>2. Computes Cepstral Peak Prominence (<code class="rounded bg-muted px-1.5 py-0.5 text-xs">CPP</code>) on sustained <span class="font-bengali">/আ/</span> vowels</li>
+          <li>3. Measures high-frequency burst energy &amp; <code class="rounded bg-muted px-1.5 py-0.5 text-xs">torchcrepe</code> VOT on stop pairs (<span class="font-bengali">ক/খ, প/ফ</span>)</li>
+        </ol>
+        <p class="mt-3 text-xs text-muted-foreground">
+          Permissive MIT / Apache-2.0 / BSD / ISC pipeline (no GPL/non-commercial <code class="text-xs">MMS_FA</code>, <code class="text-xs">parselmouth</code>, or <code class="text-xs">openSMILE</code>).
+        </p>
+      </div>
+    </div>
+  </div>
+</div>

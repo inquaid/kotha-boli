@@ -1,0 +1,13 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { TherapistIsland } from '@/components/therapist/TherapistIsland';
+---
+
+<BaseLayout
+  title="Therapist Dashboard — Kotha Boli"
+  description="Exception-first speech therapist clinical dashboard and Class Studio for managing 30–50 discharged Bangla post-stroke patients."
+  lang="en"
+  canonicalPath="/therapist"
+>
+  <TherapistIsland client:load />
+</BaseLayout>

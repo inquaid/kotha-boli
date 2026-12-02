@@ -1,0 +1,13 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { PracticeIsland } from '@/components/practice/PracticeIsland';
+---
+
+<BaseLayout
+  title="Patient & Caregiver App — Kotha Boli"
+  description="Bangla post-stroke home speech practice for caregivers and stroke survivors with swallowing safety screening, 8–10s onset window, progressive hints, and regional dialect tolerance."
+  lang="bn"
+  canonicalPath="/practice"
+>
+  <PracticeIsland client:load />
+</BaseLayout>

@@ -1,0 +1,21 @@
+{
+  "name": "Kotha Boli — Bangla Speech Rehab",
+  "short_name": "Kotha Boli",
+  "description": "Bangla post-stroke home speech rehabilitation for caregivers, patients, and speech-language therapists.",
+  "start_url": "/practice",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0B5D57",
+  "lang": "bn",
+  "categories": ["health", "medical", "accessibility"],
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

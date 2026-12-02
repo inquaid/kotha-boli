@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kotha-boli.vercel.app/sitemap-index.xml

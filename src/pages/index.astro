@@ -1,0 +1,156 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import PipelineDiagram from '@/components/static/PipelineDiagram.astro';
+
+const barriers = [
+  {
+    stat: '0.9 SLTs / Million',
+    detail: 'About 100–120 therapists for 160M+ people, mostly in Dhaka. Only 22% of CRP stroke patients received rehab referrals.',
+  },
+  {
+    stat: '40.39% Post-Stroke Aphasia',
+    detail: '77.88% are non-fluent (Broca’s 38.5%, Global 27.9%), making dense reading and long written forms unusable.',
+  },
+  {
+    stat: '$328 / Month Clinic Cost',
+    detail: 'Rural families cannot afford urban travel three times weekly; apps like Constant Therapy or Speech Blubs lack Bangla.',
+  },
+  {
+    stat: 'Built for Motor & Neglect Limits',
+    detail: '60%–65% have visual neglect and 47.4% right-side weakness, so all controls stay inside the center 60% at ≥ 7:1 contrast.',
+  },
+];
+
+const careLoop = [
+  {
+    step: '1. Class Studio',
+    text: 'One therapist sets dialect tolerances, pause wait window (8–10s), and Bangladeshi word packs to generate a 6-digit code.',
+  },
+  {
+    step: '2. Caregiver Onboarding',
+    text: 'Family enters the 6-digit code, completes the mandatory swallowing safety screen, room-noise check, and 5-task Day-1 baseline.',
+  },
+  {
+    step: '3. 10-Second Approval',
+    text: 'Therapist reviews Day-1 acoustic numbers on the queue and taps Approve to activate home practice.',
+  },
+  {
+    step: '4. 15-Min Daily Sessions',
+    text: 'Patients practice word-finding and consonant clarity at home while the dashboard flags only exceptions needing clinic review.',
+  },
+];
+---
+
+<BaseLayout
+  title="Kotha Boli — Bangla Post-Stroke Home Speech Rehab"
+  description="Bangla mobile web post-stroke speech rehabilitation connecting family caregivers and stroke survivors with exception-first speech therapist oversight (UN SDG Target 3.8)."
+  lang="en"
+  canonicalPath="/"
+>
+  <section class="border-b border-border bg-card">
+    <div class="mx-auto max-w-6xl px-4 py-12 sm:px-6 sm:py-16">
+      <div class="max-w-3xl flex flex-col gap-5">
+        <h1 class="text-3xl font-bold tracking-tight text-foreground sm:text-5xl leading-tight">
+          Bangla home speech rehab, scaled from one therapist to forty families
+        </h1>
+        <p class="text-base leading-relaxed text-muted-foreground sm:text-lg max-w-2xl">
+          Kotha Boli pairs a caregiver-run mobile practice app with an exception-first clinic dashboard so discharged stroke survivors can practice everyday Bangla words and consonant clarity in 15-minute daily sessions.
+        </p>
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+          <a
+            href="/practice"
+            class="btn-tactile inline-flex min-h-12 items-center justify-center rounded-xl bg-primary px-6 py-3 text-base font-semibold text-primary-foreground hover:opacity-95"
+          >
+            Launch Patient &amp; Caregiver App
+          </a>
+          <a
+            href="/therapist"
+            class="btn-tactile inline-flex min-h-12 items-center justify-center rounded-xl border border-border bg-background px-6 py-3 text-base font-semibold text-foreground hover:bg-muted"
+          >
+            Open Therapist Dashboard
+          </a>
+        </div>
+
+        <p class="text-sm text-muted-foreground">
+          Built for Aethermind 2026 Medical &amp; Healthcare track under UN SDG Target 3.8.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <div class="flex flex-col gap-6">
+      <div class="flex flex-col gap-1">
+        <h2 class="text-xl font-bold text-foreground sm:text-2xl">
+          Why Bangladesh needs guided home speech practice
+        </h2>
+        <p class="text-sm text-muted-foreground">
+          Clinical barriers after hospital discharge (NINS&amp;H, CRP, and Lahiri et al. 2020 cohort findings) drive every layout and scoring rule.
+        </p>
+      </div>
+
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {barriers.map((item) => (
+          <div class="rounded-xl border border-border bg-card p-5 flex flex-col gap-2">
+            <p class="text-base font-bold text-primary tabular-nums">{item.stat}</p>
+            <p class="text-sm leading-relaxed text-muted-foreground">{item.detail}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div class="flex flex-col gap-6">
+      <div class="flex flex-col gap-1">
+        <h2 class="text-xl font-bold text-foreground sm:text-2xl">
+          How one therapist multiplies across 30–50 home patients
+        </h2>
+        <p class="text-sm text-muted-foreground">
+          Try the complete loop live between the <a href="/therapist" class="font-medium text-primary underline underline-offset-4">Therapist Class Studio</a> and <a href="/practice" class="font-medium text-primary underline underline-offset-4">Caregiver App</a>.
+        </p>
+      </div>
+
+      <ol class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {careLoop.map((item) => (
+          <li class="rounded-xl border border-border bg-card p-5 flex flex-col gap-2">
+            <h3 class="text-sm font-semibold text-foreground">{item.step}</h3>
+            <p class="text-sm leading-relaxed text-muted-foreground">{item.text}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <section class="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div class="grid gap-6 lg:grid-cols-3">
+      <div class="lg:col-span-2">
+        <PipelineDiagram />
+      </div>
+
+      <aside class="rounded-xl border border-border bg-card p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div class="flex flex-col gap-3">
+          <h3 class="text-base font-semibold text-foreground">
+            Clinical Safety &amp; Scope Boundaries
+          </h3>
+          <ul class="flex flex-col gap-2.5 text-sm text-muted-foreground">
+            <li><strong class="text-foreground">Non-diagnostic:</strong> Tracks progress vs Day-1 baseline and proposes a tier for therapist approval.</li>
+            <li><strong class="text-foreground">Zero swallowing drills:</strong> Excluded from every screen due to 46.6%–58.8% post-stroke aspiration risk.</li>
+            <li><strong class="text-foreground">Spoken practice:</strong> Patients speak out loud rather than tapping AAC symbol boards.</li>
+            <li><strong class="text-foreground">No LLM grading:</strong> Uses acoustic signal math and constrained CTC alignment over known target words.</li>
+          </ul>
+        </div>
+
+        <div class="border-t border-border pt-4 flex flex-col gap-1.5">
+          <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Sustainability Model
+          </h4>
+          <p class="text-xs leading-relaxed text-muted-foreground">
+            Diaspora subscriptions ($10–$20/mo for parents in Bangladesh), Gulf prepaid vouchers, Praava/DocTime QR progress cards, and CRP/NINS&amp;H 6-digit discharge codes.
+          </p>
+        </div>
+      </aside>
+    </div>
+  </section>
+</BaseLayout>
