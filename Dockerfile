@@ -2,7 +2,7 @@ FROM node:24-alpine AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm install --no-audit --no-fund
 
 COPY . .
 RUN NODE_OPTIONS="--max-old-space-size=1536" npm run build
