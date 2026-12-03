@@ -149,7 +149,7 @@ export const DEFAULT_PATIENTS: PatientRecord[] = [
 ];
 
 export const INITIAL_DEMO_STATE: DemoState = {
-  version: 2,
+  version: 3,
   cohorts: DEFAULT_COHORTS,
   patients: DEFAULT_PATIENTS,
   activeCohortCode: '482910',

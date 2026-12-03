@@ -1,5 +1,6 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
+import AdaptiveLadderDiagram from '@/components/static/AdaptiveLadderDiagram.astro';
 import ClinicalReachGraphic from '@/components/static/ClinicalReachGraphic.astro';
 import HeroPreviewCard from '@/components/static/HeroPreviewCard.astro';
 import PipelineDiagram from '@/components/static/PipelineDiagram.astro';
@@ -119,9 +120,9 @@ const careLoop = [
     </div>
   </section>
 
-  <!-- 3. Connected 4-Step Care Sequence -->
+  <!-- 3. Connected 4-Step Care Sequence + Adaptive Syllable Flow -->
   <section class="border-y border-border bg-card">
-    <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
+    <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
       <div class="flex flex-col gap-1">
         <h2 class="text-2xl font-bold text-foreground sm:text-3xl">
           Four steps from discharge to daily practice
@@ -131,7 +132,7 @@ const careLoop = [
         </p>
       </div>
 
-      <ol class="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+      <ol class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
         {careLoop.map((item, idx) => (
           <li class="relative flex flex-col gap-2.5 border-l border-border pl-4 lg:border-l-0 lg:border-t lg:pl-0 lg:pt-5">
             <div class="flex items-center gap-2.5">
@@ -149,6 +150,8 @@ const careLoop = [
           </li>
         ))}
       </ol>
+
+      <AdaptiveLadderDiagram />
     </div>
   </section>
 

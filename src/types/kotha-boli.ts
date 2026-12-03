@@ -13,7 +13,16 @@ export type PracticeStep =
 
 export type HintLevel = 0 | 1 | 2 | 3;
 
-export type AttemptSimulation = 'clear' | 'hesitant' | 'dialect' | 'low-volume' | 'silent';
+export type LadderLevel = 1 | 2 | 3;
+
+export type AttemptSimulation =
+  | 'clear'
+  | 'weak-airflow'
+  | 'dropped-ending'
+  | 'hesitant'
+  | 'dialect'
+  | 'low-volume'
+  | 'silent';
 
 export type ExceptionSeverity =
   | 'urgent-safety'
@@ -26,6 +35,16 @@ export type DrillMode = 'standard-drill' | 'repetition-yes-no';
 
 export type WordIconId = 'rice' | 'glass' | 'medicine' | 'rickshaw' | 'water';
 
+export interface PronunciationLadderStep {
+  level: LadderLevel;
+  badgeBn: string;
+  badgeEn: string;
+  syllableBn: string;
+  cueBn: string;
+  cueEn: string;
+  audioSrc: string;
+}
+
 export interface WordDrillItem {
   id: string;
   wordBn: string;
@@ -36,6 +55,7 @@ export interface WordDrillItem {
   audioSrc: string;
   hintsBn: [string, string, string];
   hintsEn: [string, string, string];
+  ladder: [PronunciationLadderStep, PronunciationLadderStep, PronunciationLadderStep];
 }
 
 export interface ClarityDrillItem {
@@ -47,6 +67,7 @@ export interface ClarityDrillItem {
   dialectNoteBn: string;
   dialectNoteEn: string;
   targetVotRangeMs: [number, number];
+  ladder: [PronunciationLadderStep, PronunciationLadderStep, PronunciationLadderStep];
 }
 
 export interface VowelDrillItem {
@@ -67,6 +88,7 @@ export interface SimulatedAcousticFeedback {
   speechRateSps: number;
   cppDb: number;
   votMs: number | null;
+  recommendedLevel?: LadderLevel;
   trackNote: string;
   praiseBn: string;
   praiseEn: string;

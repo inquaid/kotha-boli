@@ -14,6 +14,7 @@ import type {
   ClassCohort,
   DemoState,
   DialectId,
+  LadderLevel,
   Locale,
   PracticeStep,
   SimulatedAcousticFeedback,
@@ -38,8 +39,9 @@ export function PracticeIsland() {
   const [demoState, setDemoState] = React.useState<DemoState>(INITIAL_DEMO_STATE);
   const [showSafeZone, setShowSafeZone] = React.useState(false);
 
-  // Active drill state shared between the phone frame and Judge Companion simulator controls
+  // Active drill & adaptive voice ladder state shared between the phone frame and Judge Companion
   const [drillStage, setDrillStage] = React.useState<DrillStage>({ kind: 'word', index: 0 });
+  const [ladderLevel, setLadderLevel] = React.useState<LadderLevel>(3);
   const [drillFeedback, setDrillFeedback] = React.useState<SimulatedAcousticFeedback | null>(null);
 
   const activeCohort: ClassCohort =
@@ -104,14 +106,19 @@ export function PracticeIsland() {
   }
 
   function handleSimulateSpeech(sim: AttemptSimulation) {
+    let fb: SimulatedAcousticFeedback;
     if (drillStage.kind === 'word') {
       const item = WORD_DRILLS[drillStage.index]!;
-      setDrillFeedback(simulateAcousticFeedback(item.id, item.wordBn, dialect, sim));
+      fb = simulateAcousticFeedback(item.id, item.wordBn, dialect, sim);
     } else if (drillStage.kind === 'clarity') {
       const item = CLARITY_DRILLS[drillStage.index]!;
-      setDrillFeedback(simulateAcousticFeedback(item.id, item.sampleWordsBn[0], dialect, sim));
+      fb = simulateAcousticFeedback(item.id, item.sampleWordsBn[0], dialect, sim);
     } else {
-      setDrillFeedback(simulateAcousticFeedback(VOWEL_DRILL.id, 'আ', dialect, sim));
+      fb = simulateAcousticFeedback(VOWEL_DRILL.id, 'আ', dialect, sim);
+    }
+    setDrillFeedback(fb);
+    if (fb.recommendedLevel && drillStage.kind !== 'vowel') {
+      setLadderLevel(fb.recommendedLevel);
     }
   }
 
@@ -121,6 +128,7 @@ export function PracticeIsland() {
     setDialect(fresh.cohorts[0]!.dialect);
     setStep('join');
     setDrillStage({ kind: 'word', index: 0 });
+    setLadderLevel(3);
     setDrillFeedback(null);
     toast.success(locale === 'bn' ? 'ডেমো রিসেট করা হয়েছে' : 'Demo reset');
   }
@@ -130,7 +138,7 @@ export function PracticeIsland() {
       <Toaster position="bottom-center" />
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,400px)_1fr]">
-        {/* Mobile Patient & Caregiver Viewport (elevation declared via 1px border, no ghost shadow) */}
+        {/* Mobile Patient & Caregiver Viewport */}
         <section
           aria-label={translate(locale, 'practice.frame.title')}
           className="mx-auto w-full max-w-[400px] rounded-3xl border border-border bg-card p-4 sm:p-5"
@@ -207,11 +215,14 @@ export function PracticeIsland() {
             <PracticeSessionView
               locale={locale}
               stage={drillStage}
+              ladderLevel={ladderLevel}
               feedback={drillFeedback}
               pauseWindowSec={activeCohort.pauseWindowSec}
               showSafeZone={showSafeZone}
+              onLadderLevelChange={setLadderLevel}
               onStageChange={(nextStage) => {
                 setDrillStage(nextStage);
+                setLadderLevel(3);
                 setDrillFeedback(null);
               }}
               onFinish={() => setStep('complete')}
@@ -223,7 +234,7 @@ export function PracticeIsland() {
           ) : null}
         </section>
 
-        {/* Judge Walkthrough Companion (holds step navigator, safe-zone overlay, and speech simulator) */}
+        {/* Judge Walkthrough Companion */}
         <aside className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -277,14 +288,14 @@ export function PracticeIsland() {
                 <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('clear')}>
                   {translate(locale, 'practice.session.simClear')}
                 </Button>
-                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('hesitant')}>
-                  {translate(locale, 'practice.session.simHesitant')}
+                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('weak-airflow')}>
+                  {translate(locale, 'practice.session.simWeakAirflow')}
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('dropped-ending')}>
+                  {translate(locale, 'practice.session.simDroppedEnding')}
                 </Button>
                 <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('dialect')}>
                   {translate(locale, 'practice.session.simDialect')}
-                </Button>
-                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('low-volume')}>
-                  {translate(locale, 'practice.session.simLow')}
                 </Button>
               </div>
             </div>

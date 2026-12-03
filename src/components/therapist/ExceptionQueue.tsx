@@ -214,7 +214,7 @@ export function ExceptionQueue({
               </Badge>
             </div>
             <CardDescription>
-              Onset latency plateaued near {patient.currentLatencySec}s across Weeks 1 to 3 ({formatClipCount(patient.consentedClipsCount)}, {patient.clipExpiryDays}d expiry).
+              Onset latency plateaued near {patient.currentLatencySec}s across Weeks 1 to 3 ({formatClipCount(patient.consentedClipsCount)}, {patient.clipExpiryDays}d expiry). Stepped down to Level 1 (ফো · ফু) on bilabial stops.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center gap-2">

@@ -1,15 +1,15 @@
 ---
-// Interactive static hero showcase demonstrating a real Bangla drill card with zero React overhead
+// Interactive static hero showcase demonstrating the Adaptive Syllable Ladder (Level 1 -> Level 2 -> Final: ভাত)
 ---
 
 <div
   class="rounded-2xl border border-border bg-card p-5 sm:p-6"
-  aria-label="Interactive Bangla speech drill preview"
+  aria-label="Interactive Bangla adaptive speech ladder preview"
 >
-  <div class="flex items-center justify-between gap-3 border-b border-border pb-3.5">
+  <div class="flex items-center justify-between gap-3 border-b border-border pb-3">
     <div class="flex items-center gap-2 text-xs font-medium text-muted-foreground tabular-nums">
       <span class="size-2 rounded-full bg-positive" aria-hidden="true"></span>
-      <span>Cohort 482910 · 8s onset window</span>
+      <span>Cohort 482910 · Adaptive Ladder Mockup</span>
     </div>
     <button
       type="button"
@@ -23,7 +23,7 @@
 
   <div
     id="hero-safezone-frame"
-    class="mt-4 rounded-xl border border-transparent px-4 py-5 text-center transition-colors"
+    class="mt-3 rounded-xl border border-transparent px-3 py-4 text-center transition-colors"
   >
     <p
       id="hero-safezone-label"
@@ -32,14 +32,14 @@
       Controls stay inside the central 60% neglect-safe zone
     </p>
 
-    <div class="mx-auto flex max-w-[260px] flex-col items-center gap-3">
+    <div class="mx-auto flex max-w-[290px] flex-col items-center gap-3">
       <svg
         viewBox="0 0 120 120"
-        width="96"
-        height="96"
+        width="84"
+        height="84"
         role="img"
         aria-label="Cooked rice pictogram for ভাত"
-        class="size-24 text-primary"
+        class="size-20 text-primary"
         fill="none"
       >
         <rect width="120" height="120" rx="20" class="fill-secondary" />
@@ -51,25 +51,71 @@
       </svg>
 
       <div>
-        <p class="font-bengali text-4xl font-bold tracking-normal text-foreground">ভাত</p>
+        <p id="hero-active-word" class="font-bengali text-4xl font-bold tracking-normal text-foreground">
+          ফো · ফু
+        </p>
         <p class="mt-0.5 text-xs text-muted-foreground">
-          Cooked rice · Accepts <span class="font-bengali font-medium text-foreground">ভাত / অন্ন</span>
+          Building to <span class="font-bengali font-semibold text-foreground">ভাত</span> (Cooked rice)
         </p>
       </div>
 
-      <div class="flex w-full items-center gap-2 pt-1">
+      <!-- 3-Rung Static Voice Ladder Selector -->
+      <div
+        role="group"
+        aria-label="Pronunciation practice levels"
+        class="grid w-full grid-cols-3 gap-1.5"
+      >
+        <button
+          type="button"
+          data-hero-level="1"
+          aria-pressed="true"
+          class="btn-tactile flex min-h-12 flex-col items-center justify-center rounded-xl border border-primary bg-primary px-2 py-1.5 text-primary-foreground"
+        >
+          <span class="text-xs font-semibold opacity-90">Level 1</span>
+          <span class="font-bengali text-sm font-bold leading-tight">ফো · ফু</span>
+        </button>
+        <button
+          type="button"
+          data-hero-level="2"
+          aria-pressed="false"
+          class="btn-tactile flex min-h-12 flex-col items-center justify-center rounded-xl border border-border bg-background px-2 py-1.5 text-foreground hover:bg-muted"
+        >
+          <span class="text-xs font-semibold text-muted-foreground">Level 2</span>
+          <span class="font-bengali text-sm font-bold leading-tight">ভো · ভা</span>
+        </button>
+        <button
+          type="button"
+          data-hero-level="3"
+          aria-pressed="false"
+          class="btn-tactile flex min-h-12 flex-col items-center justify-center rounded-xl border border-border bg-background px-2 py-1.5 text-foreground hover:bg-muted"
+        >
+          <span class="text-xs font-semibold text-muted-foreground">Final</span>
+          <span class="font-bengali text-sm font-bold leading-tight">ভাত</span>
+        </button>
+      </div>
+
+      <div
+        id="hero-cue-box"
+        role="status"
+        aria-live="polite"
+        class="w-full rounded-xl border border-cue/30 bg-cue-surface px-3.5 py-2 text-left text-xs leading-relaxed text-cue-foreground"
+      >
+        Lip airflow cue: touch lips lightly and release breath ("Fo, Fu") before attempting full "Bhat".
+      </div>
+
+      <div class="flex w-full items-center gap-2">
         <button
           type="button"
           id="hero-audio-btn"
           aria-pressed="false"
-          class="btn-tactile inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-background px-3.5 text-sm font-semibold text-foreground hover:bg-muted"
+          class="btn-tactile inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted"
         >
           <svg
             id="hero-wave-icon"
             viewBox="0 0 24 24"
             width="18"
             height="18"
-            class="size-4.5 text-primary"
+            class="size-4 text-primary"
             fill="currentColor"
             aria-hidden="true"
           >
@@ -79,82 +125,131 @@
             <rect x="15.5" y="7" width="2.5" height="10" rx="1.25" />
             <rect x="20" y="9.5" width="2.5" height="5" rx="1.25" />
           </svg>
-          <span id="hero-audio-label">Play Voice Cue</span>
+          <span id="hero-audio-label">Play Step Voice</span>
         </button>
 
         <button
           type="button"
-          id="hero-hint-btn"
-          class="btn-tactile inline-flex min-h-11 items-center justify-center rounded-xl bg-secondary px-3.5 text-sm font-semibold text-secondary-foreground hover:bg-accent"
+          id="hero-next-level-btn"
+          class="btn-tactile inline-flex min-h-11 items-center justify-center rounded-xl bg-secondary px-3 text-xs font-semibold text-secondary-foreground hover:bg-accent"
         >
-          <span id="hero-hint-label">Hint 1/3</span>
+          Next Level →
         </button>
-      </div>
-
-      <div
-        id="hero-hint-box"
-        role="status"
-        aria-live="polite"
-        class="w-full rounded-xl border border-cue/30 bg-cue-surface px-3.5 py-2.5 text-left text-xs leading-relaxed text-cue-foreground"
-      >
-        Meaning clue: Staple cooked white rice served on a plate every day.
       </div>
     </div>
   </div>
 
   <div class="mt-2 flex items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
-    <span>Bangla + Sylheti + Chatgaiya tolerance</span>
+    <span>Static Round 1 voice mockup</span>
     <span class="font-medium text-foreground">Zero red-X errors</span>
   </div>
 </div>
 
 <script is:inline>
   (() => {
-    const hints = [
-      'Meaning clue: Staple cooked white rice served on a plate every day.',
-      'First sound: Starts with "Bh..." (ভ).',
-      'Full cue: "Bhat" (ভাত). Repeat slowly at your own pace.',
-    ];
-    let hintIdx = 0;
+    const levels = {
+      1: {
+        word: 'ফো · ফু',
+        cue: 'Lip airflow cue: touch lips lightly and release breath ("Fo, Fu") before attempting full "Bhat".',
+        audio: '/audio/bn/ladder-fo-fu.mp3',
+        playLabel: 'Play Level 1 Voice',
+      },
+      2: {
+        word: 'ভো · ভা',
+        cue: 'Voicing step: add gentle vocal sound from the same lip posture ("Bho, Bha") when Level 1 feels easy.',
+        audio: '/audio/bn/ladder-bho-bha.mp3',
+        playLabel: 'Play Level 2 Voice',
+      },
+      3: {
+        word: 'ভাত',
+        cue: 'Final target: attach the ending "-t" closure smoothly onto "Bha" to say "Bhat".',
+        audio: '/audio/bn/word-bhat.mp3',
+        playLabel: 'Play Final Word',
+      },
+    };
+
+    let activeLevel = 1;
     let audio = null;
     let playing = false;
 
-    const hintBtn = document.getElementById('hero-hint-btn');
-    const hintLabel = document.getElementById('hero-hint-label');
-    const hintBox = document.getElementById('hero-hint-box');
+    const levelBtns = Array.from(document.querySelectorAll('[data-hero-level]'));
+    const activeWordEl = document.getElementById('hero-active-word');
+    const cueBox = document.getElementById('hero-cue-box');
     const audioBtn = document.getElementById('hero-audio-btn');
     const audioLabel = document.getElementById('hero-audio-label');
+    const nextBtn = document.getElementById('hero-next-level-btn');
     const waveIcon = document.getElementById('hero-wave-icon');
     const zoneBtn = document.getElementById('hero-safezone-btn');
     const zoneFrame = document.getElementById('hero-safezone-frame');
     const zoneLabel = document.getElementById('hero-safezone-label');
 
-    hintBtn?.addEventListener('click', () => {
-      hintIdx = (hintIdx + 1) % hints.length;
-      if (hintLabel) hintLabel.textContent = `Hint ${hintIdx + 1}/3`;
-      if (hintBox) hintBox.textContent = hints[hintIdx];
-    });
-
-    const setPlayingState = (next) => {
-      playing = next;
-      audioBtn?.setAttribute('aria-pressed', String(next));
-      if (audioLabel) audioLabel.textContent = next ? 'Playing…' : 'Play Voice Cue';
-      if (waveIcon) waveIcon.classList.toggle('hero-wave-active', next);
-    };
-
-    audioBtn?.addEventListener('click', () => {
-      if (playing && audio) {
+    const stopAudio = () => {
+      if (audio) {
         audio.pause();
         audio.currentTime = 0;
-        setPlayingState(false);
+      }
+      playing = false;
+      audioBtn?.setAttribute('aria-pressed', 'false');
+      if (audioLabel) audioLabel.textContent = levels[activeLevel].playLabel;
+      waveIcon?.classList.remove('hero-wave-active');
+    };
+
+    const setLevel = (lvl, autoPlay = false) => {
+      stopAudio();
+      activeLevel = lvl;
+      const spec = levels[lvl];
+      if (activeWordEl) activeWordEl.textContent = spec.word;
+      if (cueBox) cueBox.textContent = spec.cue;
+      if (audioLabel) audioLabel.textContent = spec.playLabel;
+      if (nextBtn) nextBtn.textContent = lvl === 3 ? 'Reset Level 1' : 'Next Level →';
+
+      levelBtns.forEach((btn) => {
+        const isCurrent = Number(btn.getAttribute('data-hero-level')) === lvl;
+        btn.setAttribute('aria-pressed', String(isCurrent));
+        btn.classList.toggle('border-primary', isCurrent);
+        btn.classList.toggle('bg-primary', isCurrent);
+        btn.classList.toggle('text-primary-foreground', isCurrent);
+        btn.classList.toggle('border-border', !isCurrent);
+        btn.classList.toggle('bg-background', !isCurrent);
+        btn.classList.toggle('text-foreground', !isCurrent);
+        const sub = btn.querySelector('span:first-child');
+        if (sub) {
+          sub.classList.toggle('text-muted-foreground', !isCurrent);
+          sub.classList.toggle('opacity-90', isCurrent);
+        }
+      });
+
+      if (autoPlay) playCurrentAudio();
+    };
+
+    const playCurrentAudio = () => {
+      if (playing && audio) {
+        stopAudio();
         return;
       }
-      audio = new Audio('/audio/bn/word-bhat.mp3');
-      audio.onended = () => setPlayingState(false);
-      audio.onerror = () => setPlayingState(false);
-      setPlayingState(true);
-      audio.play().catch(() => setPlayingState(false));
+      audio = new Audio(levels[activeLevel].audio);
+      audio.onended = stopAudio;
+      audio.onerror = stopAudio;
+      playing = true;
+      audioBtn?.setAttribute('aria-pressed', 'true');
+      if (audioLabel) audioLabel.textContent = 'Playing...';
+      waveIcon?.classList.add('hero-wave-active');
+      audio.play().catch(stopAudio);
+    };
+
+    levelBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lvl = Number(btn.getAttribute('data-hero-level')) || 1;
+        setLevel(lvl, false);
+      });
     });
+
+    nextBtn?.addEventListener('click', () => {
+      const next = activeLevel === 3 ? 1 : activeLevel + 1;
+      setLevel(next, false);
+    });
+
+    audioBtn?.addEventListener('click', playCurrentAudio);
 
     zoneBtn?.addEventListener('click', () => {
       const next = zoneBtn.getAttribute('aria-pressed') !== 'true';
@@ -169,5 +264,7 @@
       }
       if (zoneLabel) zoneLabel.classList.toggle('hidden', !next);
     });
+
+    setLevel(1, false);
   })();
 </script>

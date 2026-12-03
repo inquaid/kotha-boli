@@ -11,8 +11,11 @@ test.describe('Kotha Boli Round 1 Static Frontend', () => {
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kothaboli.navojatralabs.com/');
     await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
 
-    await page.getByRole('button', { name: /Hint 1\/3/i }).click();
-    await expect(page.getByRole('button', { name: /Hint 2\/3/i })).toBeVisible();
+    await expect(page.locator('#hero-active-word')).toHaveText('ফো · ফু');
+    await page.getByRole('button', { name: /Level 2/i }).click();
+    await expect(page.locator('#hero-active-word')).toHaveText('ভো · ভা');
+    await page.getByRole('button', { name: /Final/i }).click();
+    await expect(page.locator('#hero-active-word')).toHaveText('ভাত');
     await page.getByRole('button', { name: /Center-60% Zone/i }).click();
     await expect(page.getByText(/Controls stay inside the central 60%/i)).toBeVisible();
 
@@ -43,6 +46,10 @@ test.describe('Kotha Boli Round 1 Static Frontend', () => {
 
     await page.goto('/practice');
     await page.getByRole('button', { name: /৬\. অনুশীলন|6\. Practice/i }).click();
+    await page.getByRole('button', { name: /শুরুতে দুর্বল বাতাস|Weak Airflow/i }).click();
+    await expect(page.getByRole('button', { name: /(ধাপ ১|Level 1).*ফো · ফু/i })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: /এটি সহজ হয়েছে|Comfortable/i }).click();
+    await expect(page.getByRole('button', { name: /(ধাপ ২|Level 2).*ভো · ভা/i })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: /স্পষ্ট উত্তর|Clear Match/i }).click();
     await expect(page.getByText(/Onset/i)).toBeVisible();
 
