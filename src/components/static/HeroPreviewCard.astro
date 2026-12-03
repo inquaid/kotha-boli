@@ -1,0 +1,173 @@
+---
+// Interactive static hero showcase demonstrating a real Bangla drill card with zero React overhead
+---
+
+<div
+  class="rounded-2xl border border-border bg-card p-5 sm:p-6"
+  aria-label="Interactive Bangla speech drill preview"
+>
+  <div class="flex items-center justify-between gap-3 border-b border-border pb-3.5">
+    <div class="flex items-center gap-2 text-xs font-medium text-muted-foreground tabular-nums">
+      <span class="size-2 rounded-full bg-positive" aria-hidden="true"></span>
+      <span>Cohort 482910 · 8s onset window</span>
+    </div>
+    <button
+      type="button"
+      id="hero-safezone-btn"
+      aria-pressed="false"
+      class="inline-flex min-h-8 items-center rounded-lg border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+    >
+      Center-60% Zone
+    </button>
+  </div>
+
+  <div
+    id="hero-safezone-frame"
+    class="mt-4 rounded-xl border border-transparent px-4 py-5 text-center transition-colors"
+  >
+    <p
+      id="hero-safezone-label"
+      class="mb-2 hidden text-xs font-medium text-primary"
+    >
+      Controls stay inside the central 60% neglect-safe zone
+    </p>
+
+    <div class="mx-auto flex max-w-[260px] flex-col items-center gap-3">
+      <svg
+        viewBox="0 0 120 120"
+        width="96"
+        height="96"
+        role="img"
+        aria-label="Cooked rice pictogram for ভাত"
+        class="size-24 text-primary"
+        fill="none"
+      >
+        <rect width="120" height="120" rx="20" class="fill-secondary" />
+        <g stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M24 64h72c0 19-15 32-36 32S24 83 24 64Z" fill="#FFFFFF" />
+          <path d="M32 64c4-15 15-22 28-22s24 7 28 22" fill="#FFFFFF" />
+          <path d="M44 26c-2 5 2 8 0 12M60 22c-2 5 2 8 0 12M76 26c-2 5 2 8 0 12" />
+        </g>
+      </svg>
+
+      <div>
+        <p class="font-bengali text-4xl font-bold tracking-normal text-foreground">ভাত</p>
+        <p class="mt-0.5 text-xs text-muted-foreground">
+          Cooked rice · Accepts <span class="font-bengali font-medium text-foreground">ভাত / অন্ন</span>
+        </p>
+      </div>
+
+      <div class="flex w-full items-center gap-2 pt-1">
+        <button
+          type="button"
+          id="hero-audio-btn"
+          aria-pressed="false"
+          class="btn-tactile inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border bg-background px-3.5 text-sm font-semibold text-foreground hover:bg-muted"
+        >
+          <svg
+            id="hero-wave-icon"
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            class="size-4.5 text-primary"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <rect x="2" y="9" width="2.5" height="6" rx="1.25" />
+            <rect x="6.5" y="6" width="2.5" height="12" rx="1.25" />
+            <rect x="11" y="3" width="2.5" height="18" rx="1.25" />
+            <rect x="15.5" y="7" width="2.5" height="10" rx="1.25" />
+            <rect x="20" y="9.5" width="2.5" height="5" rx="1.25" />
+          </svg>
+          <span id="hero-audio-label">Play Voice Cue</span>
+        </button>
+
+        <button
+          type="button"
+          id="hero-hint-btn"
+          class="btn-tactile inline-flex min-h-11 items-center justify-center rounded-xl bg-secondary px-3.5 text-sm font-semibold text-secondary-foreground hover:bg-accent"
+        >
+          <span id="hero-hint-label">Hint 1/3</span>
+        </button>
+      </div>
+
+      <div
+        id="hero-hint-box"
+        role="status"
+        aria-live="polite"
+        class="w-full rounded-xl border border-cue/30 bg-cue-surface px-3.5 py-2.5 text-left text-xs leading-relaxed text-cue-foreground"
+      >
+        Meaning clue: Staple cooked white rice served on a plate every day.
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-2 flex items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+    <span>Bangla + Sylheti + Chatgaiya tolerance</span>
+    <span class="font-medium text-foreground">Zero red-X errors</span>
+  </div>
+</div>
+
+<script is:inline>
+  (() => {
+    const hints = [
+      'Meaning clue: Staple cooked white rice served on a plate every day.',
+      'First sound: Starts with "Bh..." (ভ).',
+      'Full cue: "Bhat" (ভাত). Repeat slowly at your own pace.',
+    ];
+    let hintIdx = 0;
+    let audio = null;
+    let playing = false;
+
+    const hintBtn = document.getElementById('hero-hint-btn');
+    const hintLabel = document.getElementById('hero-hint-label');
+    const hintBox = document.getElementById('hero-hint-box');
+    const audioBtn = document.getElementById('hero-audio-btn');
+    const audioLabel = document.getElementById('hero-audio-label');
+    const waveIcon = document.getElementById('hero-wave-icon');
+    const zoneBtn = document.getElementById('hero-safezone-btn');
+    const zoneFrame = document.getElementById('hero-safezone-frame');
+    const zoneLabel = document.getElementById('hero-safezone-label');
+
+    hintBtn?.addEventListener('click', () => {
+      hintIdx = (hintIdx + 1) % hints.length;
+      if (hintLabel) hintLabel.textContent = `Hint ${hintIdx + 1}/3`;
+      if (hintBox) hintBox.textContent = hints[hintIdx];
+    });
+
+    const setPlayingState = (next) => {
+      playing = next;
+      audioBtn?.setAttribute('aria-pressed', String(next));
+      if (audioLabel) audioLabel.textContent = next ? 'Playing…' : 'Play Voice Cue';
+      if (waveIcon) waveIcon.classList.toggle('hero-wave-active', next);
+    };
+
+    audioBtn?.addEventListener('click', () => {
+      if (playing && audio) {
+        audio.pause();
+        audio.currentTime = 0;
+        setPlayingState(false);
+        return;
+      }
+      audio = new Audio('/audio/bn/word-bhat.mp3');
+      audio.onended = () => setPlayingState(false);
+      audio.onerror = () => setPlayingState(false);
+      setPlayingState(true);
+      audio.play().catch(() => setPlayingState(false));
+    });
+
+    zoneBtn?.addEventListener('click', () => {
+      const next = zoneBtn.getAttribute('aria-pressed') !== 'true';
+      zoneBtn.setAttribute('aria-pressed', String(next));
+      zoneBtn.classList.toggle('bg-secondary', next);
+      zoneBtn.classList.toggle('border-primary/40', next);
+      if (zoneFrame) {
+        zoneFrame.classList.toggle('border-dashed', next);
+        zoneFrame.classList.toggle('border-primary/50', next);
+        zoneFrame.classList.toggle('border-transparent', !next);
+        zoneFrame.classList.toggle('bg-secondary/35', next);
+      }
+      if (zoneLabel) zoneLabel.classList.toggle('hidden', !next);
+    });
+  })();
+</script>

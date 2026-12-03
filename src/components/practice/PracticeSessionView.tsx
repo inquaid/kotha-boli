@@ -1,13 +1,11 @@
 import * as React from 'react';
-import { Lightbulb, Mic, Sparkles, Timer } from 'lucide-react';
+import { Lightbulb, Sparkles, Timer } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CLARITY_DRILLS, VOWEL_DRILL, WORD_DRILLS, simulateAcousticFeedback } from '@/data/drill-packs';
+import { CLARITY_DRILLS, VOWEL_DRILL, WORD_DRILLS } from '@/data/drill-packs';
 import { translate } from '@/i18n';
 import { cn } from '@/lib/utils';
 import type {
-  AttemptSimulation,
-  DialectId,
   HintLevel,
   Locale,
   SimulatedAcousticFeedback,
@@ -15,39 +13,40 @@ import type {
 import { AudioCueButton } from './AudioCueButton';
 import { WordPictogram } from './WordPictogram';
 
-interface PracticeSessionViewProps {
-  locale: Locale;
-  dialect: DialectId;
-  pauseWindowSec: 8 | 10;
-  showSafeZone: boolean;
-  onFinish: () => void;
-}
-
-type DrillStage =
+export type DrillStage =
   | { kind: 'word'; index: number }
   | { kind: 'clarity'; index: number }
   | { kind: 'vowel' };
+
+interface PracticeSessionViewProps {
+  locale: Locale;
+  stage: DrillStage;
+  feedback: SimulatedAcousticFeedback | null;
+  pauseWindowSec: 8 | 10;
+  showSafeZone: boolean;
+  onStageChange: (stage: DrillStage) => void;
+  onFinish: () => void;
+}
 
 const TOTAL_STAGE_COUNT = 2 + 2 + 1;
 
 export function PracticeSessionView({
   locale,
-  dialect,
+  stage,
+  feedback,
   pauseWindowSec,
   showSafeZone,
+  onStageChange,
   onFinish,
 }: PracticeSessionViewProps) {
-  const [stage, setStage] = React.useState<DrillStage>({ kind: 'word', index: 0 });
   const [hintLevel, setHintLevel] = React.useState<HintLevel>(0);
   const [secondsLeft, setSecondsLeft] = React.useState<number>(pauseWindowSec);
   const [sessionRemainingSec, setSessionRemainingSec] = React.useState<number>(15 * 60);
-  const [feedback, setFeedback] = React.useState<SimulatedAcousticFeedback | null>(null);
 
-  // Reset per-item timer and feedback whenever drill stage changes
+  // Reset per-item timer and hint level whenever drill stage changes
   React.useEffect(() => {
     setHintLevel(0);
     setSecondsLeft(pauseWindowSec);
-    setFeedback(null);
   }, [stage, pauseWindowSec]);
 
   // Active 8-10s speech onset countdown + 15-min fatigue cap timer
@@ -69,32 +68,20 @@ export function PracticeSessionView({
   const sessionMin = String(Math.floor(sessionRemainingSec / 60)).padStart(2, '0');
   const sessionSec = String(sessionRemainingSec % 60).padStart(2, '0');
 
-  function handleSimulate(sim: AttemptSimulation) {
-    if (stage.kind === 'word') {
-      const item = WORD_DRILLS[stage.index]!;
-      setFeedback(simulateAcousticFeedback(item.id, item.wordBn, dialect, sim));
-    } else if (stage.kind === 'clarity') {
-      const item = CLARITY_DRILLS[stage.index]!;
-      setFeedback(simulateAcousticFeedback(item.id, item.sampleWordsBn[0], dialect, sim));
-    } else {
-      setFeedback(simulateAcousticFeedback(VOWEL_DRILL.id, 'আ', dialect, sim));
-    }
-  }
-
   function handleAdvance() {
     if (stage.kind === 'word') {
       if (stage.index < 1) {
-        setStage({ kind: 'word', index: stage.index + 1 });
+        onStageChange({ kind: 'word', index: stage.index + 1 });
       } else {
-        setStage({ kind: 'clarity', index: 0 });
+        onStageChange({ kind: 'clarity', index: 0 });
       }
       return;
     }
     if (stage.kind === 'clarity') {
       if (stage.index < 1) {
-        setStage({ kind: 'clarity', index: stage.index + 1 });
+        onStageChange({ kind: 'clarity', index: stage.index + 1 });
       } else {
-        setStage({ kind: 'vowel' });
+        onStageChange({ kind: 'vowel' });
       }
       return;
     }
@@ -121,10 +108,10 @@ export function PracticeSessionView({
       {/* Center-60% motor & visual-neglect safe corridor */}
       <div
         className={cn(
-          'relative rounded-2xl border bg-card transition-colors',
+          'relative rounded-2xl border transition-colors',
           showSafeZone
-            ? 'border-dashed border-primary/60 bg-secondary/40 px-8 py-6'
-            : 'border-border px-6 py-6'
+            ? 'border-dashed border-primary/60 bg-secondary/40 px-7 py-5'
+            : 'border-border bg-background px-5 py-5'
         )}
       >
         {showSafeZone ? (
@@ -135,7 +122,7 @@ export function PracticeSessionView({
           </span>
         ) : null}
 
-        <div className="mx-auto flex max-w-[260px] flex-col items-center gap-4 text-center">
+        <div className="mx-auto flex max-w-[260px] flex-col items-center gap-3.5 text-center">
           {wordItem ? (
             <>
               <WordPictogram
@@ -147,10 +134,21 @@ export function PracticeSessionView({
                   {wordItem.wordBn}
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  {wordItem.wordEn} · {locale === 'bn' ? 'স্বীকৃত:' : 'Accepted:'}{' '}
-                  <span className="font-bengali font-medium text-foreground">
-                    {wordItem.acceptedSynonyms.join(' / ')}
-                  </span>
+                  {locale === 'bn' ? (
+                    <>
+                      স্বীকৃত:{' '}
+                      <span className="font-bengali font-medium text-foreground">
+                        {wordItem.acceptedSynonyms.join(' / ')}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {wordItem.wordEn} · Accepted:{' '}
+                      <span className="font-bengali font-medium text-foreground">
+                        {wordItem.acceptedSynonyms.join(' / ')}
+                      </span>
+                    </>
+                  )}
                 </p>
               </div>
             </>
@@ -158,7 +156,7 @@ export function PracticeSessionView({
 
           {clarityItem ? (
             <>
-              <div className="flex items-center justify-center gap-4 rounded-2xl bg-secondary px-6 py-5">
+              <div className="flex items-center justify-center gap-4 rounded-2xl bg-secondary px-6 py-4">
                 <span className="font-bengali text-4xl font-bold text-primary">
                   {clarityItem.pairBn[0]}
                 </span>
@@ -169,7 +167,7 @@ export function PracticeSessionView({
               </div>
               <div className="flex flex-col gap-1">
                 <h2 className="font-bengali text-2xl font-bold text-foreground">
-                  {clarityItem.sampleWordsBn.join(' — ')}
+                  {clarityItem.sampleWordsBn.join(' · ')}
                 </h2>
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   {locale === 'bn' ? clarityItem.dialectNoteBn : clarityItem.dialectNoteEn}
@@ -180,7 +178,7 @@ export function PracticeSessionView({
 
           {stage.kind === 'vowel' ? (
             <>
-              <div className="flex size-28 items-center justify-center rounded-full border-4 border-primary/30 bg-secondary">
+              <div className="flex size-24 items-center justify-center rounded-full border-4 border-primary/30 bg-secondary">
                 <span className="font-bengali text-4xl font-bold text-primary">
                   {VOWEL_DRILL.vowelBn}
                 </span>
@@ -199,7 +197,7 @@ export function PracticeSessionView({
             {translate(locale, 'practice.session.waitPrompt', { sec: secondsLeft })}
           </div>
 
-          <div className="flex w-full flex-col gap-3 pt-1">
+          <div className="flex w-full flex-col gap-2.5 pt-0.5">
             {wordItem ? (
               <Button
                 type="button"
@@ -207,7 +205,7 @@ export function PracticeSessionView({
                 onClick={() =>
                   setHintLevel((prev) => (prev < 3 ? ((prev + 1) as HintLevel) : 3))
                 }
-                className="btn-tactile h-14 w-full font-bengali text-lg font-semibold"
+                className="btn-tactile h-13 w-full font-bengali text-base font-semibold"
               >
                 <Lightbulb data-icon="inline-start" aria-hidden="true" />
                 {hintLevel === 0
@@ -226,7 +224,7 @@ export function PracticeSessionView({
                   : translate(locale, 'common.playAudio')
               }
               playingLabel={translate(locale, 'common.playingAudio')}
-              className="btn-tactile h-14 w-full font-bengali text-lg font-semibold"
+              className="btn-tactile h-13 w-full font-bengali text-base font-semibold"
             />
           </div>
 
@@ -254,35 +252,13 @@ export function PracticeSessionView({
                 Onset {(feedback.onsetLatencyMs / 1000).toFixed(1)}s · CPP {feedback.cppDb} dB
                 {feedback.votMs !== null ? ` · VOT ${feedback.votMs} ms` : ''}
               </p>
-              <p className="text-[11px] text-muted-foreground">{feedback.trackNote}</p>
+              <p className="text-xs text-muted-foreground">{feedback.trackNote}</p>
             </div>
           ) : null}
         </div>
       </div>
 
-      {/* Judge simulation presets (clearly separated from patient center zone) */}
-      <div className="rounded-xl border border-border bg-muted/40 p-3 flex flex-col gap-2">
-        <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-          <Mic className="size-3.5 text-primary" aria-hidden="true" />
-          <span>{translate(locale, 'practice.session.simTitle')}</span>
-        </p>
-        <div className="grid grid-cols-2 gap-1.5">
-          <Button type="button" variant="outline" size="sm" onClick={() => handleSimulate('clear')}>
-            {translate(locale, 'practice.session.simClear')}
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => handleSimulate('hesitant')}>
-            {translate(locale, 'practice.session.simHesitant')}
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => handleSimulate('dialect')}>
-            {translate(locale, 'practice.session.simDialect')}
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={() => handleSimulate('low-volume')}>
-            {translate(locale, 'practice.session.simLow')}
-          </Button>
-        </div>
-      </div>
-
-      <Button type="button" onClick={handleAdvance} className="btn-tactile h-14 w-full text-base font-semibold">
+      <Button type="button" onClick={handleAdvance} className="btn-tactile h-13 w-full text-base font-semibold">
         {stage.kind === 'vowel'
           ? translate(locale, 'practice.session.finish')
           : translate(locale, 'practice.session.nextItem')}

@@ -11,6 +11,11 @@ test.describe('Kotha Boli Round 1 Static Frontend', () => {
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kothaboli.navojatralabs.com/');
     await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
 
+    await page.getByRole('button', { name: /Hint 1\/3/i }).click();
+    await expect(page.getByRole('button', { name: /Hint 2\/3/i })).toBeVisible();
+    await page.getByRole('button', { name: /Center-60% Zone/i }).click();
+    await expect(page.getByText(/Controls stay inside the central 60%/i)).toBeVisible();
+
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(overflow).toBe(false);
     expect(errors).toEqual([]);

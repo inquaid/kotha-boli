@@ -1,16 +1,25 @@
 import * as React from 'react';
-import { RotateCcw, Smartphone } from 'lucide-react';
-import { Toaster, toast } from 'sonner';
+import { Mic, RotateCcw, Smartphone } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
+import { Toaster, toast } from 'sonner';
+import { CLARITY_DRILLS, VOWEL_DRILL, WORD_DRILLS, simulateAcousticFeedback } from '@/data/drill-packs';
 import { INITIAL_DEMO_STATE } from '@/data/mock-patients';
 import { translate } from '@/i18n';
 import { loadDemoState, resetDemoState, saveDemoState } from '@/lib/demo-store';
 import { cn } from '@/lib/utils';
-import type { ClassCohort, DemoState, DialectId, Locale, PracticeStep } from '@/types/kotha-boli';
+import type {
+  AttemptSimulation,
+  ClassCohort,
+  DemoState,
+  DialectId,
+  Locale,
+  PracticeStep,
+  SimulatedAcousticFeedback,
+} from '@/types/kotha-boli';
 import { PracticeCompleteView } from './PracticeCompleteView';
-import { PracticeSessionView } from './PracticeSessionView';
+import { PracticeSessionView, type DrillStage } from './PracticeSessionView';
 import { JoinStep, NoiseAndBaselineStep, SafetyStep, SetupStep } from './PracticeSetupSteps';
 
 const STEP_LABELS: { id: PracticeStep; bn: string; en: string }[] = [
@@ -28,6 +37,10 @@ export function PracticeIsland() {
   const [step, setStep] = React.useState<PracticeStep>('join');
   const [demoState, setDemoState] = React.useState<DemoState>(INITIAL_DEMO_STATE);
   const [showSafeZone, setShowSafeZone] = React.useState(false);
+
+  // Active drill state shared between the phone frame and Judge Companion simulator controls
+  const [drillStage, setDrillStage] = React.useState<DrillStage>({ kind: 'word', index: 0 });
+  const [drillFeedback, setDrillFeedback] = React.useState<SimulatedAcousticFeedback | null>(null);
 
   const activeCohort: ClassCohort =
     demoState.cohorts.find((c) => c.code === demoState.activeCohortCode) ??
@@ -63,10 +76,17 @@ export function PracticeIsland() {
     setStep('setup');
   }
 
+  function handleSelectCohortPreset(cohort: ClassCohort) {
+    const next: DemoState = { ...demoState, activeCohortCode: cohort.code };
+    setDemoState(next);
+    saveDemoState(next);
+    setDialect(cohort.dialect);
+  }
+
   function handleSafetyAlert(reason: string) {
     const updatedPatients = demoState.patients.map((p) =>
       p.id === 'p-karim'
-        ? { ...p, swallowingFlag: true, swallowingReason: `${reason} (Triggered from /practice)` }
+        ? { ...p, swallowingFlag: true, swallowingReason: reason }
         : p
     );
     const next: DemoState = {
@@ -83,11 +103,25 @@ export function PracticeIsland() {
     );
   }
 
+  function handleSimulateSpeech(sim: AttemptSimulation) {
+    if (drillStage.kind === 'word') {
+      const item = WORD_DRILLS[drillStage.index]!;
+      setDrillFeedback(simulateAcousticFeedback(item.id, item.wordBn, dialect, sim));
+    } else if (drillStage.kind === 'clarity') {
+      const item = CLARITY_DRILLS[drillStage.index]!;
+      setDrillFeedback(simulateAcousticFeedback(item.id, item.sampleWordsBn[0], dialect, sim));
+    } else {
+      setDrillFeedback(simulateAcousticFeedback(VOWEL_DRILL.id, 'আ', dialect, sim));
+    }
+  }
+
   function handleReset() {
     const fresh = resetDemoState();
     setDemoState(fresh);
     setDialect(fresh.cohorts[0]!.dialect);
     setStep('join');
+    setDrillStage({ kind: 'word', index: 0 });
+    setDrillFeedback(null);
     toast.success(locale === 'bn' ? 'ডেমো রিসেট করা হয়েছে' : 'Demo reset');
   }
 
@@ -95,16 +129,16 @@ export function PracticeIsland() {
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
       <Toaster position="bottom-center" />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,410px)_1fr]">
-        {/* Mobile Patient & Caregiver Viewport */}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,400px)_1fr]">
+        {/* Mobile Patient & Caregiver Viewport (elevation declared via 1px border, no ghost shadow) */}
         <section
           aria-label={translate(locale, 'practice.frame.title')}
-          className="mx-auto w-full max-w-[400px] rounded-3xl border border-border bg-background p-4 shadow-sm sm:p-5"
+          className="mx-auto w-full max-w-[400px] rounded-3xl border border-border bg-card p-4 sm:p-5"
         >
           <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
             <div className="flex items-center gap-2 min-w-0">
               <Smartphone className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              <span className="truncate text-xs font-semibold text-foreground">
+              <span className="truncate text-xs font-semibold text-foreground tabular-nums">
                 {activeCohort.code} · {locale === 'bn' ? activeCohort.nameBn : activeCohort.name}
               </span>
             </div>
@@ -113,8 +147,8 @@ export function PracticeIsland() {
                 type="button"
                 onClick={() => setLocale('bn')}
                 className={cn(
-                  'min-h-9 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
-                  locale === 'bn' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                  'min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors',
+                  locale === 'bn' ? 'bg-card text-foreground' : 'text-muted-foreground'
                 )}
               >
                 বাংলা
@@ -123,8 +157,8 @@ export function PracticeIsland() {
                 type="button"
                 onClick={() => setLocale('en')}
                 className={cn(
-                  'min-h-9 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
-                  locale === 'en' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'
+                  'min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors',
+                  locale === 'en' ? 'bg-card text-foreground' : 'text-muted-foreground'
                 )}
               >
                 EN
@@ -133,7 +167,13 @@ export function PracticeIsland() {
           </div>
 
           {step === 'join' ? (
-            <JoinStep locale={locale} cohorts={demoState.cohorts} onJoin={handleJoin} />
+            <JoinStep
+              locale={locale}
+              cohorts={demoState.cohorts}
+              activeCode={activeCohort.code}
+              onSelectPreset={handleSelectCohortPreset}
+              onJoin={handleJoin}
+            />
           ) : null}
 
           {step === 'setup' ? (
@@ -166,9 +206,14 @@ export function PracticeIsland() {
           {step === 'session' ? (
             <PracticeSessionView
               locale={locale}
-              dialect={dialect}
+              stage={drillStage}
+              feedback={drillFeedback}
               pauseWindowSec={activeCohort.pauseWindowSec}
               showSafeZone={showSafeZone}
+              onStageChange={(nextStage) => {
+                setDrillStage(nextStage);
+                setDrillFeedback(null);
+              }}
               onFinish={() => setStep('complete')}
             />
           ) : null}
@@ -178,7 +223,7 @@ export function PracticeIsland() {
           ) : null}
         </section>
 
-        {/* Quiet Judge Walkthrough Companion */}
+        {/* Judge Walkthrough Companion (holds step navigator, safe-zone overlay, and speech simulator) */}
         <aside className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -186,9 +231,7 @@ export function PracticeIsland() {
                 {translate(locale, 'practice.frame.title')}
               </h1>
               <p className="text-sm text-muted-foreground">
-                {locale === 'bn'
-                  ? 'ল্যাপটপ থেকে সরাসরি সব ধাপ ও অ্যাক্সেসিবিলিটি যাচাই করুন।'
-                  : 'Walk through every home-care step from a laptop or jump straight to active drills.'}
+                {translate(locale, 'practice.frame.companionSub')}
               </p>
             </div>
             <Button type="button" variant="outline" size="sm" onClick={handleReset}>
@@ -201,22 +244,51 @@ export function PracticeIsland() {
             <p className="text-xs font-semibold text-muted-foreground">
               {translate(locale, 'practice.frame.jumpLabel')}
             </p>
-            <div className="flex flex-wrap gap-2">
-              {STEP_LABELS.map((item) => (
-                <Button
-                  key={item.id}
-                  type="button"
-                  size="default"
-                  aria-current={step === item.id ? 'step' : undefined}
-                  variant={step === item.id ? 'default' : 'outline'}
-                  className="min-h-10 px-3 text-xs sm:text-sm"
-                  onClick={() => setStep(item.id)}
-                >
-                  {locale === 'bn' ? item.bn : item.en}
-                </Button>
-              ))}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {STEP_LABELS.map((item) => {
+                const isActive = step === item.id;
+                return (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    size="default"
+                    aria-current={isActive ? 'step' : undefined}
+                    variant={isActive ? 'default' : 'outline'}
+                    className={cn(
+                      'min-h-10 justify-start px-3 text-xs sm:text-sm',
+                      isActive ? 'font-semibold' : 'font-medium text-foreground'
+                    )}
+                    onClick={() => setStep(item.id)}
+                  >
+                    {locale === 'bn' ? item.bn : item.en}
+                  </Button>
+                );
+              })}
             </div>
           </div>
+
+          {step === 'session' ? (
+            <div className="rounded-xl border border-primary/25 bg-secondary/45 p-4 flex flex-col gap-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Mic className="size-3.5 text-primary" aria-hidden="true" />
+                <span>{translate(locale, 'practice.session.simTitle')}</span>
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('clear')}>
+                  {translate(locale, 'practice.session.simClear')}
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('hesitant')}>
+                  {translate(locale, 'practice.session.simHesitant')}
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('dialect')}>
+                  {translate(locale, 'practice.session.simDialect')}
+                </Button>
+                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('low-volume')}>
+                  {translate(locale, 'practice.session.simLow')}
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-3.5">
             <label htmlFor="safe-zone-toggle" className="cursor-pointer text-sm font-medium text-foreground">
@@ -231,10 +303,13 @@ export function PracticeIsland() {
 
           <div className="rounded-xl border border-border bg-background p-4 flex flex-col gap-2 text-sm text-muted-foreground">
             <div className="flex items-center gap-2">
-              <Badge variant="secondary">Live Cross-Route Sync</Badge>
+              <Badge variant="secondary">{translate(locale, 'practice.frame.syncTitle')}</Badge>
             </div>
-            <p>
-              Creating a new cohort code in <a href="/therapist" className="font-medium text-primary underline underline-offset-4">/therapist Class Studio</a> makes that 6-digit code work immediately here, and triggering a swallowing check alert updates the Therapist Exception Queue.
+            <p className="leading-relaxed">
+              {translate(locale, 'practice.frame.syncBody')}{' '}
+              <a href="/therapist" className="font-semibold text-primary underline">
+                /therapist
+              </a>
             </p>
           </div>
         </aside>

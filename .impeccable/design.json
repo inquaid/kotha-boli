@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T07:29:30+06:00",
+  "title": "Design System: Kotha Boli",
+  "extensions": {
+    "colorMeta": {
+      "clinical-teal": {
+        "role": "primary",
+        "displayName": "Clinical Teal",
+        "canonical": "oklch(0.415 0.075 182)",
+        "tonalRamp": ["#052926", "#073E3A", "#0B5D57", "#147A72", "#359B92", "#75C1B9", "#BEE3DF", "#EAF4F2"]
+      },
+      "clinical-paper": {
+        "role": "neutral",
+        "displayName": "Clinical Paper",
+        "canonical": "oklch(0.985 0.004 175)",
+        "tonalRamp": ["#111827", "#334155", "#475569", "#64748B", "#94A3B8", "#CBD5E1", "#E2E8F0", "#F8FBFA"]
+      },
+      "crimson-alert": {
+        "role": "error",
+        "displayName": "Muted Crimson Alert",
+        "canonical": "oklch(0.44 0.165 25)",
+        "tonalRamp": ["#450A0A", "#7F1D1D", "#991B1B", "#B91C1C", "#DC2626", "#EF4444", "#FCA5A5", "#FEF2F2"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display Heading", "purpose": "Balanced page and section headlines using Figtree." },
+      "body": { "displayName": "Readable UI & Prose", "purpose": "High-disambiguation Atkinson Hyperlegible body copy." },
+      "bengali-prompt": { "displayName": "Patient Bangla Drill", "purpose": "Large 30px-36px Noto Sans Bengali spoken target prompts." }
+    },
+    "shadows": [
+      { "name": "focus-ring", "value": "0 0 0 3px oklch(0.415 0.075 182)", "purpose": "Keyboard focus indicator with 2px offset." }
+    ],
+    "motion": [
+      { "name": "ease-snappy", "value": "cubic-bezier(0.23, 1, 0.32, 1)", "purpose": "150ms tactile button press and state transitions." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Clinical Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "High-contrast (>=7:1) primary action button for patient drills and therapist approvals.",
+      "html": "<button class=\"ds-btn-primary\">Launch Patient App</button>",
+      "css": ".ds-btn-primary { background: #0B5D57; color: #FCFDFD; border: none; border-radius: 12px; padding: 12px 24px; font-weight: 600; min-height: 48px; cursor: pointer; transition: transform 0.15s cubic-bezier(0.23, 1, 0.32, 1), opacity 0.15s; } .ds-btn-primary:hover { opacity: 0.94; } .ds-btn-primary:active { transform: scale(0.975); } .ds-btn-primary:focus-visible { outline: 3px solid #0B5D57; outline-offset: 2px; }"
+    },
+    {
+      "name": "Outline Secondary Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Clean hairline action button used for secondary paths and View Trends controls.",
+      "html": "<button class=\"ds-btn-outline\">View Trends</button>",
+      "css": ".ds-btn-outline { background: #FFFFFF; color: #111827; border: 1px solid #D9E2E0; border-radius: 12px; padding: 10px 18px; font-weight: 600; cursor: pointer; transition: background 0.15s; } .ds-btn-outline:hover { background: #EEF3F2; } .ds-btn-outline:focus-visible { outline: 3px solid #0B5D57; outline-offset: 2px; }"
+    },
+    {
+      "name": "Clinical Surface Card",
+      "kind": "card",
+      "refersTo": "card-surface",
+      "description": "Flat 1px hairline container declaring elevation once without double shadow.",
+      "html": "<div class=\"ds-card\">Cohort 482910 · 8s onset window</div>",
+      "css": ".ds-card { background: #FFFFFF; color: #111827; border: 1px solid #D9E2E0; border-radius: 16px; padding: 20px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Bangladeshi Clinical Print & Acoustic Calm",
+    "overview": "Kotha Boli pairs high-clarity medical print discipline with tactile mobile interactions built for post-stroke visual neglect and motor fatigue. Marketing and overview surfaces lead with open typographic rhythm and interactive clinical artifacts rather than boxed card walls. Patient and clinician views stay calm, legible, and unambiguous so a family caregiver can run a 15-minute spoken Bangla drill with one hand while a therapist triages 42 discharged homes by exception.",
+    "keyCharacteristics": [
+      "High-contrast Deep Clinical Teal (#0B5D57) primary targets exceeding WCAG 2.2 AAA (>= 7:1) for post-stroke accessibility",
+      "Dual-script pairing of Atkinson Hyperlegible (I/l/1 and 0/O clarity), Figtree display headings, and Noto Sans Bengali",
+      "Non-punitive patient feedback using warm ochre hints and sage encouragement, reserving crimson strictly for therapist swallowing safety stops",
+      "Elevation declared once via crisp 1px borders or tonal fills without double ghost shadows"
+    ],
+    "rules": [
+      { "name": "The Zero-Red Patient Rule", "body": "Never render red failure X icons or punitive alerts on the patient practice surface. Reserve crimson exclusively for therapist swallowing safety flags.", "section": "colors" },
+      { "name": "The Tabular Numerals Rule", "body": "Apply tabular-nums (font-variant-numeric: tabular-nums) to every clinical latency, CPP, VOT, countdown, and 6-digit cohort code so figures align vertically and never jitter during live countdowns.", "section": "typography" },
+      { "name": "The Single-Boundary Rule", "body": "Declare card boundaries once with a 1px hairline border or a tonal surface fill. Never combine a 1px border with a soft drop shadow on the same card.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do keep primary patient controls inside the centered 60% width zone with >= 7:1 text contrast and 48px+ touch targets.",
+      "Do validate bn.json and en.json 1:1 key parity via npm run i18n:check after any copy change.",
+      "Do keep prose free of em-dashes, passive constructions, and bold-colon label lists."
+    ],
+    "donts": [
+      "Don't place one-sided accent bars down the edge of rounded cards; use full tonal fills, borders, or leading icons instead.",
+      "Don't plot metrics with incompatible units (such as seconds and decibels) on a single shared Y-axis.",
+      "Don't put judge simulation buttons inside the patient mobile viewport frame."
+    ]
+  }
+}

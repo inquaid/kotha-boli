@@ -14,7 +14,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import type { Locale, PatientRecord } from '@/types/kotha-boli';
+import type { DialectId, Locale, PatientRecord } from '@/types/kotha-boli';
 
 interface PatientDetailSheetProps {
   locale: Locale;
@@ -44,22 +44,26 @@ const clarityConfig = {
   },
 } satisfies ChartConfig;
 
+function capitalizeDialect(dialect: DialectId): string {
+  return dialect.charAt(0).toUpperCase() + dialect.slice(1);
+}
+
 export function PatientDetailSheet({ locale, patient, onClose }: PatientDetailSheetProps) {
   return (
     <Sheet open={!!patient} onOpenChange={(open) => !open && onClose()}>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-lg">
         {patient ? (
           <>
-            <SheetHeader>
+            <SheetHeader className="pb-2">
               <SheetTitle>
                 {locale === 'bn' ? patient.displayNameBn : patient.displayName} ({patient.age}y)
               </SheetTitle>
               <SheetDescription>
-                Cohort {patient.cohortCode} · Dialect: {patient.dialect} · {patient.startingTier}
+                Cohort {patient.cohortCode} · Dialect: {capitalizeDialect(patient.dialect)} · {patient.startingTier}
               </SheetDescription>
             </SheetHeader>
 
-            <div className="flex flex-col gap-5 px-4 pb-6">
+            <div className="flex flex-col gap-4 px-4 pb-6">
               <div className="flex flex-wrap gap-2">
                 <Badge variant="secondary">
                   Completion {patient.completionRatePct}%
@@ -69,22 +73,50 @@ export function PatientDetailSheet({ locale, patient, onClose }: PatientDetailSh
                 </Badge>
                 {patient.consentedClipsCount > 0 ? (
                   <Badge variant="outline">
-                    {patient.consentedClipsCount} clips ({patient.clipExpiryDays}d rolling expiry)
+                    {patient.consentedClipsCount} {patient.consentedClipsCount === 1 ? 'clip' : 'clips'} ({patient.clipExpiryDays}d rolling expiry)
                   </Badge>
                 ) : null}
               </div>
 
               <div className="rounded-xl border border-border bg-card p-3.5 flex flex-col gap-2">
-                <p className="text-xs font-semibold text-foreground">
-                  Track 1 &amp; 2 Acoustic Trend: Word Onset Latency (s) &amp; CPP (dB)
-                </p>
-                <ChartContainer config={latencyConfig} className="h-44 w-full">
-                  <LineChart data={patient.trends} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <div className="flex flex-col gap-1">
+                  <p className="text-xs font-semibold text-foreground">
+                    Track 1 &amp; 2 Acoustic Trend: Word Onset (s) &amp; CPP (dB)
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-chart-1" aria-hidden="true" />
+                      Word Onset (s, left axis)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-chart-2" aria-hidden="true" />
+                      CPP Steadiness (dB, right axis)
+                    </span>
+                  </div>
+                </div>
+
+                <ChartContainer config={latencyConfig} className="h-40 w-full">
+                  <LineChart data={patient.trends} margin={{ top: 6, right: 4, left: -12, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="week" tickLine={false} axisLine={false} />
-                    <YAxis tickLine={false} axisLine={false} />
+                    <YAxis
+                      yAxisId="onset"
+                      domain={[0, 10]}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(v: number) => `${v}s`}
+                    />
+                    <YAxis
+                      yAxisId="cpp"
+                      orientation="right"
+                      domain={[6, 18]}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(v: number) => `${v}dB`}
+                    />
                     <ChartTooltip content={<ChartTooltipContent />} />
                     <Line
+                      yAxisId="onset"
                       type="monotone"
                       dataKey="wordLatencySec"
                       stroke="var(--color-wordLatencySec)"
@@ -93,10 +125,12 @@ export function PatientDetailSheet({ locale, patient, onClose }: PatientDetailSh
                       isAnimationActive={false}
                     />
                     <Line
+                      yAxisId="cpp"
                       type="monotone"
                       dataKey="cppDb"
                       stroke="var(--color-cppDb)"
                       strokeWidth={2.5}
+                      strokeDasharray="4 3"
                       dot={{ r: 3.5 }}
                       isAnimationActive={false}
                     />
@@ -105,16 +139,44 @@ export function PatientDetailSheet({ locale, patient, onClose }: PatientDetailSh
               </div>
 
               <div className="rounded-xl border border-border bg-card p-3.5 flex flex-col gap-2">
-                <p className="text-xs font-semibold text-foreground">
-                  Stop Contrast VOT Separation (ms) &amp; Pause Ratio (%)
-                </p>
-                <ChartContainer config={clarityConfig} className="h-44 w-full">
-                  <LineChart data={patient.trends} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                <div className="flex flex-col gap-1">
+                  <p className="text-xs font-semibold text-foreground">
+                    Stop Contrast VOT Separation (ms) &amp; Pause Ratio (%)
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-chart-1" aria-hidden="true" />
+                      Stop VOT (ms, left axis)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="size-2 rounded-full bg-chart-3" aria-hidden="true" />
+                      Pause Ratio (%, right axis)
+                    </span>
+                  </div>
+                </div>
+
+                <ChartContainer config={clarityConfig} className="h-40 w-full">
+                  <LineChart data={patient.trends} margin={{ top: 6, right: 4, left: -12, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="week" tickLine={false} axisLine={false} />
-                    <YAxis tickLine={false} axisLine={false} />
+                    <YAxis
+                      yAxisId="vot"
+                      domain={[0, 65]}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(v: number) => `${v}ms`}
+                    />
+                    <YAxis
+                      yAxisId="pause"
+                      orientation="right"
+                      domain={[0, 100]}
+                      tickLine={false}
+                      axisLine={false}
+                      tickFormatter={(v: number) => `${v}%`}
+                    />
                     <ChartTooltip content={<ChartTooltipContent />} />
                     <Line
+                      yAxisId="vot"
                       type="monotone"
                       dataKey="votContrastMs"
                       stroke="var(--color-votContrastMs)"
@@ -123,10 +185,12 @@ export function PatientDetailSheet({ locale, patient, onClose }: PatientDetailSh
                       isAnimationActive={false}
                     />
                     <Line
+                      yAxisId="pause"
                       type="monotone"
                       dataKey="pauseRatioPct"
                       stroke="var(--color-pauseRatioPct)"
                       strokeWidth={2}
+                      strokeDasharray="4 3"
                       dot={{ r: 3 }}
                       isAnimationActive={false}
                     />
@@ -134,14 +198,14 @@ export function PatientDetailSheet({ locale, patient, onClose }: PatientDetailSh
                 </ChartContainer>
               </div>
 
-              <div className="rounded-xl border border-border bg-muted/40 p-4 flex items-start gap-3">
+              <div className="rounded-xl border border-border bg-muted/40 p-3.5 flex items-start gap-3">
                 <QrCode className="mt-0.5 size-6 shrink-0 text-primary" aria-hidden="true" />
                 <div className="flex flex-col gap-1">
                   <p className="text-sm font-semibold text-foreground">
                     Patient-Shared Outpatient Summary (Praava / DocTime)
                   </p>
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    Day-1 onset {patient.week1LatencySec}s → current {patient.currentLatencySec}s. Summarized without storing raw phone recordings.
+                    Day-1 onset {patient.week1LatencySec}s to current {patient.currentLatencySec}s. Summarized without storing raw phone recordings.
                   </p>
                 </div>
               </div>

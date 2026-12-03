@@ -67,7 +67,7 @@ export function ClassStudio({ locale, cohorts, onCreateCohort }: ClassStudioProp
           <CardDescription>
             {locale === 'bn'
               ? 'কোনো এআই মডেল ট্রেনিং ছাড়াই আঞ্চলিক নিয়ম ও অপেক্ষার সময় ঠিক করুন।'
-              : 'Configure regional speech tolerances, pause wait window, and word packs—no model training or LLM prompts needed.'}
+              : 'Set regional speech tolerances, pause wait window, and word packs without training models or writing prompts.'}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -87,7 +87,7 @@ export function ClassStudio({ locale, cohorts, onCreateCohort }: ClassStudioProp
                   }}
                   aria-invalid={!!error}
                   aria-describedby={error ? 'studio-name-err' : undefined}
-                  placeholder="e.g. Dhaka Discharge Cohort…"
+                  placeholder="e.g. Dhaka Discharge Cohort"
                 />
                 {error ? (
                   <FieldDescription id="studio-name-err" role="alert" className="text-destructive">
@@ -108,7 +108,7 @@ export function ClassStudio({ locale, cohorts, onCreateCohort }: ClassStudioProp
                     <SelectContent>
                       <SelectGroup>
                         <SelectItem value="standard">Standard Bangladeshi Bangla</SelectItem>
-                        <SelectItem value="sylheti">Sylheti (deaspiration &amp; প→ফ)</SelectItem>
+                        <SelectItem value="sylheti">Sylheti (deaspiration &amp; p/f shift)</SelectItem>
                         <SelectItem value="chatgaiya">Chatgaiya (regional lexicon)</SelectItem>
                       </SelectGroup>
                     </SelectContent>
@@ -194,7 +194,7 @@ export function ClassStudio({ locale, cohorts, onCreateCohort }: ClassStudioProp
               <AlertDescription className="mt-1 text-positive-foreground/90">
                 <a
                   href="/practice"
-                  className="font-semibold underline underline-offset-4"
+                  className="font-semibold underline"
                 >
                   Open /practice and enter code {createdCohort.code}
                 </a>
@@ -223,7 +223,7 @@ export function ClassStudio({ locale, cohorts, onCreateCohort }: ClassStudioProp
                 <p className="truncate text-sm font-semibold text-foreground">
                   {locale === 'bn' ? c.nameBn : c.name}
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs capitalize text-muted-foreground">
                   {c.dialect} · {c.pauseWindowSec}s wait
                 </p>
               </div>

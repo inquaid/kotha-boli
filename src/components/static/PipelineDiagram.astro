@@ -1,52 +1,207 @@
 ---
-// Static zero-JS diagram explaining the planned Two-Track DSP + Bangla speech pipeline
+// Static SVG architecture diagram (ai-research Style B: Modern Minimal) + progressive technical disclosure
 ---
 
-<div class="rounded-xl border border-border bg-card p-5 sm:p-6">
-  <div class="flex flex-col gap-5">
-    <div class="flex flex-col gap-1">
-      <h3 class="text-base font-semibold text-foreground">
-        Two-Track Speech Pipeline (Dec 11 Server Architecture)
-      </h3>
-      <p class="text-sm text-muted-foreground">
-        Budget Android browsers disable WebRTC DSP flags (echo cancellation, noise suppression, AGC) and stream AudioWorklet WAV / 64 kbps Opus, receiving under 5 KB JSON feedback.
-      </p>
-    </div>
-
-    <div class="grid gap-4 md:grid-cols-2">
-      <div class="rounded-lg border border-border bg-background p-4">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-sm font-semibold text-primary">Track 1: Denoised Speech</span>
-          <span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-            Word-Finding &amp; Pace
-          </span>
-        </div>
-        <ol class="mt-3 flex flex-col gap-2 text-sm text-foreground">
-          <li>1. 48 kHz <code class="rounded bg-muted px-1.5 py-0.5 text-xs">DeepFilterNet</code> removes ceiling fan and street noise</li>
-          <li>2. Downsample to 16 kHz <code class="rounded bg-muted px-1.5 py-0.5 text-xs">silero-vad</code> for pause ratio &amp; speech rate</li>
-          <li>3. Score prompt targets with <code class="rounded bg-muted px-1.5 py-0.5 text-xs">Wav2Vec2</code> soft-window CTC + constrained <code class="rounded bg-muted px-1.5 py-0.5 text-xs">BanglaASR</code></li>
-        </ol>
-        <p class="mt-3 text-xs text-muted-foreground">
-          Why not Whisper? Whisper silently rewrites slurred errors into standard words; soft CTC scores the actual attempt and dialect neighbors (<span class="font-bengali">পানি / জল / হানি</span>).
-        </p>
-      </div>
-
-      <div class="rounded-lg border border-border bg-background p-4">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-sm font-semibold text-primary">Track 2: Raw Audio (80 Hz HPF)</span>
-          <span class="rounded-md bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
-            Vocal Physics &amp; Stops
-          </span>
-        </div>
-        <ol class="mt-3 flex flex-col gap-2 text-sm text-foreground">
-          <li>1. Bypasses neural denoisers so glottal irregularity and jitter stay intact</li>
-          <li>2. Computes Cepstral Peak Prominence (<code class="rounded bg-muted px-1.5 py-0.5 text-xs">CPP</code>) on sustained <span class="font-bengali">/আ/</span> vowels</li>
-          <li>3. Measures high-frequency burst energy &amp; <code class="rounded bg-muted px-1.5 py-0.5 text-xs">torchcrepe</code> VOT on stop pairs (<span class="font-bengali">ক/খ, প/ফ</span>)</li>
-        </ol>
-        <p class="mt-3 text-xs text-muted-foreground">
-          Permissive MIT / Apache-2.0 / BSD / ISC pipeline (no GPL/non-commercial <code class="text-xs">MMS_FA</code>, <code class="text-xs">parselmouth</code>, or <code class="text-xs">openSMILE</code>).
-        </p>
-      </div>
-    </div>
+<div class="rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col gap-5">
+  <div class="flex flex-col gap-1">
+    <h2 class="text-xl font-bold text-foreground sm:text-2xl">
+      Two parallel audio tracks under 5 KB feedback
+    </h2>
+    <p class="max-w-2xl text-sm text-muted-foreground">
+      Phones stream audio with browser echo cancellation off. One track scores words across Bangla dialects, while a raw track preserves vocal physics.
+    </p>
   </div>
+
+  <!-- Desktop horizontal SVG flow (md and up) -->
+  <div class="hidden md:block">
+    <svg
+      viewBox="0 0 760 228"
+      role="img"
+      aria-label="Two-Track Speech Pipeline diagram: Phone microphone splits into Track 1 Denoised Speech for timing and dialect word scoring, and Track 2 Raw 80 Hz audio for vowel CPP steadiness and stop consonant VOT burst, both returning under 5 kilobytes JSON feedback"
+      class="w-full h-auto"
+      fill="none"
+    >
+      <rect x="6" y="64" width="150" height="96" rx="12" fill="#F4F8F7" stroke="#CBD5E1" />
+      <text x="81" y="96" text-anchor="middle" fill="#111827" font-size="13" font-weight="700" font-family="Figtree, sans-serif">
+        Phone Mic
+      </text>
+      <text x="81" y="116" text-anchor="middle" fill="#475569" font-size="11" font-family="Atkinson Hyperlegible, sans-serif">
+        WebRTC DSP off
+      </text>
+      <text x="81" y="134" text-anchor="middle" fill="#475569" font-size="11" font-family="Atkinson Hyperlegible, sans-serif">
+        WAV / 64 kbps Opus
+      </text>
+
+      <circle cx="156" cy="94" r="3" fill="#0B5D57" />
+      <path d="M159 94 C185 94, 185 52, 210 52" stroke="#0B5D57" stroke-width="1.6" />
+      <path d="M204 48 L212 52 L204 56" stroke="#0B5D57" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+
+      <circle cx="156" cy="130" r="3" fill="#475569" />
+      <path d="M159 130 C185 130, 185 172, 210 172" stroke="#475569" stroke-width="1.6" />
+      <path d="M204 168 L212 172 L204 176" stroke="#475569" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+
+      <rect x="214" y="10" width="332" height="94" rx="12" fill="#EAF4F2" />
+      <text x="230" y="31" fill="#0B5D57" font-size="11.5" font-weight="700" font-family="Figtree, sans-serif">
+        TRACK 1 · DENOISED SPEECH (TIMING &amp; DIALECT)
+      </text>
+      <rect x="230" y="42" width="94" height="48" rx="8" fill="#FFFFFF" />
+      <text x="277" y="63" text-anchor="middle" fill="#111827" font-size="11" font-weight="700" font-family="Atkinson Hyperlegible, sans-serif">
+        Fan Denoise
+      </text>
+      <text x="277" y="79" text-anchor="middle" fill="#475569" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        48 to 16 kHz
+      </text>
+
+      <rect x="334" y="42" width="94" height="48" rx="8" fill="#FFFFFF" />
+      <text x="381" y="63" text-anchor="middle" fill="#111827" font-size="11" font-weight="700" font-family="Atkinson Hyperlegible, sans-serif">
+        Onset Window
+      </text>
+      <text x="381" y="79" text-anchor="middle" fill="#475569" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        Pause ratio
+      </text>
+
+      <rect x="438" y="42" width="94" height="48" rx="8" fill="#FFFFFF" />
+      <text x="485" y="63" text-anchor="middle" fill="#111827" font-size="11" font-weight="700" font-family="Atkinson Hyperlegible, sans-serif">
+        Dialect Match
+      </text>
+      <text x="485" y="79" text-anchor="middle" fill="#475569" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        পানি / জল / হানি
+      </text>
+
+      <rect x="214" y="120" width="332" height="94" rx="12" fill="#F1F5F9" />
+      <text x="230" y="141" fill="#334155" font-size="11.5" font-weight="700" font-family="Figtree, sans-serif">
+        TRACK 2 · RAW 80 HZ HPF (VOCAL PHYSICS &amp; STOPS)
+      </text>
+      <rect x="230" y="152" width="94" height="48" rx="8" fill="#FFFFFF" />
+      <text x="277" y="173" text-anchor="middle" fill="#111827" font-size="11" font-weight="700" font-family="Atkinson Hyperlegible, sans-serif">
+        Raw Signal
+      </text>
+      <text x="277" y="189" text-anchor="middle" fill="#475569" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        No denoiser
+      </text>
+
+      <rect x="334" y="152" width="94" height="48" rx="8" fill="#FFFFFF" />
+      <text x="381" y="173" text-anchor="middle" fill="#111827" font-size="11" font-weight="700" font-family="Atkinson Hyperlegible, sans-serif">
+        Vowel /আ/ CPP
+      </text>
+      <text x="381" y="189" text-anchor="middle" fill="#475569" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        Steadiness (dB)
+      </text>
+
+      <rect x="438" y="152" width="94" height="48" rx="8" fill="#FFFFFF" />
+      <text x="485" y="173" text-anchor="middle" fill="#111827" font-size="11" font-weight="700" font-family="Atkinson Hyperlegible, sans-serif">
+        Stop VOT
+      </text>
+      <text x="485" y="189" text-anchor="middle" fill="#475569" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        ক/খ · প/ফ (ms)
+      </text>
+
+      <circle cx="546" cy="57" r="3" fill="#0B5D57" />
+      <path d="M549 57 C576 57, 576 96, 600 96" stroke="#0B5D57" stroke-width="1.6" />
+      <path d="M594 92 L602 96 L594 100" stroke="#0B5D57" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+
+      <circle cx="546" cy="167" r="3" fill="#475569" />
+      <path d="M549 167 C576 167, 576 128, 600 128" stroke="#475569" stroke-width="1.6" />
+      <path d="M594 124 L602 128 L594 132" stroke="#475569" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+
+      <rect x="604" y="64" width="150" height="96" rx="12" fill="#0B5D57" />
+      <text x="679" y="98" text-anchor="middle" fill="#FFFFFF" font-size="14" font-weight="700" font-family="Figtree, sans-serif">
+        &lt; 5 KB JSON
+      </text>
+      <text x="679" y="118" text-anchor="middle" fill="#D1FAE5" font-size="11" font-family="Atkinson Hyperlegible, sans-serif">
+        Patient encouragement
+      </text>
+      <text x="679" y="136" text-anchor="middle" fill="#D1FAE5" font-size="11" font-family="Atkinson Hyperlegible, sans-serif">
+        + Therapist trend delta
+      </text>
+    </svg>
+  </div>
+
+  <!-- Mobile vertical SVG flow (zero horizontal scrolling) -->
+  <div class="md:hidden">
+    <svg
+      viewBox="0 0 340 272"
+      role="img"
+      aria-label="Two-Track Speech Pipeline mobile diagram"
+      class="w-full h-auto"
+      fill="none"
+    >
+      <rect x="4" y="4" width="332" height="46" rx="10" fill="#F4F8F7" stroke="#CBD5E1" />
+      <text x="170" y="24" text-anchor="middle" fill="#111827" font-size="12" font-weight="700" font-family="Figtree, sans-serif">
+        Phone Mic (WebRTC DSP off)
+      </text>
+      <text x="170" y="40" text-anchor="middle" fill="#475569" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        AudioWorklet WAV / 64 kbps Opus
+      </text>
+
+      <path d="M100 50 L100 68 M240 50 L240 68" stroke="#64748B" stroke-width="1.5" />
+      <path d="M96 63 L100 69 L104 63 M236 63 L240 69 L244 63" stroke="#64748B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+
+      <rect x="4" y="72" width="160" height="114" rx="10" fill="#EAF4F2" />
+      <text x="14" y="92" fill="#0B5D57" font-size="10.5" font-weight="700" font-family="Figtree, sans-serif">
+        TRACK 1 · DENOISED
+      </text>
+      <rect x="14" y="102" width="140" height="22" rx="6" fill="#FFFFFF" />
+      <text x="84" y="117" text-anchor="middle" fill="#111827" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        Fan Denoise (48→16 kHz)
+      </text>
+      <rect x="14" y="129" width="140" height="22" rx="6" fill="#FFFFFF" />
+      <text x="84" y="144" text-anchor="middle" fill="#111827" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        Onset &amp; Pause Ratio
+      </text>
+      <rect x="14" y="156" width="140" height="22" rx="6" fill="#FFFFFF" />
+      <text x="84" y="171" text-anchor="middle" fill="#111827" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        Dialect Match (পানি/জল)
+      </text>
+
+      <rect x="176" y="72" width="160" height="114" rx="10" fill="#F1F5F9" />
+      <text x="186" y="92" fill="#334155" font-size="10.5" font-weight="700" font-family="Figtree, sans-serif">
+        TRACK 2 · RAW 80 HZ
+      </text>
+      <rect x="186" y="102" width="140" height="22" rx="6" fill="#FFFFFF" />
+      <text x="256" y="117" text-anchor="middle" fill="#111827" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        Bypass Denoisers
+      </text>
+      <rect x="186" y="129" width="140" height="22" rx="6" fill="#FFFFFF" />
+      <text x="256" y="144" text-anchor="middle" fill="#111827" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        Vowel /আ/ CPP (dB)
+      </text>
+      <rect x="186" y="156" width="140" height="22" rx="6" fill="#FFFFFF" />
+      <text x="256" y="171" text-anchor="middle" fill="#111827" font-size="10" font-family="Atkinson Hyperlegible, sans-serif">
+        Stop VOT (ক/খ, প/ফ)
+      </text>
+
+      <path d="M100 186 L100 206 M240 186 L240 206" stroke="#0B5D57" stroke-width="1.5" />
+      <path d="M96 201 L100 207 L104 201 M236 201 L240 207 L244 201" stroke="#0B5D57" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+
+      <rect x="4" y="210" width="332" height="56" rx="10" fill="#0B5D57" />
+      <text x="170" y="233" text-anchor="middle" fill="#FFFFFF" font-size="13" font-weight="700" font-family="Figtree, sans-serif">
+        &lt; 5 KB JSON Feedback
+      </text>
+      <text x="170" y="251" text-anchor="middle" fill="#D1FAE5" font-size="10.5" font-family="Atkinson Hyperlegible, sans-serif">
+        Patient encouragement + Therapist trend delta
+      </text>
+    </svg>
+  </div>
+
+  <!-- Progressive disclosure for reviewers inspecting exact Round 3 DSP models and licenses -->
+  <details class="rounded-xl border border-border bg-background px-4 py-3 text-sm">
+    <summary class="cursor-pointer select-none font-semibold text-foreground hover:text-primary">
+      Technical stack, Whisper comparison, and permissive open-source licenses
+    </summary>
+    <div class="mt-3 grid gap-4 border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground sm:grid-cols-2">
+      <div>
+        <p class="font-semibold text-foreground">Track 1: Denoised speech alignment</p>
+        <p class="mt-1">
+          48 kHz <code class="rounded bg-muted px-1 py-0.5 text-foreground">DeepFilterNet</code> clears fan noise, <code class="rounded bg-muted px-1 py-0.5 text-foreground">silero-vad</code> measures 16 kHz pause ratio and onset latency, and <code class="rounded bg-muted px-1 py-0.5 text-foreground">Wav2Vec2</code> soft-window CTC with constrained <code class="rounded bg-muted px-1 py-0.5 text-foreground">BanglaASR</code> scores real attempts instead of silently rewriting slurred speech the way Whisper does.
+        </p>
+      </div>
+      <div>
+        <p class="font-semibold text-foreground">Track 2: Raw vocal physics &amp; licensing</p>
+        <p class="mt-1">
+          80 Hz high-pass filtering skips neural denoisers so Cepstral Peak Prominence (<code class="rounded bg-muted px-1 py-0.5 text-foreground">CPP</code>) on sustained <span class="font-bengali">/আ/</span> and <code class="rounded bg-muted px-1 py-0.5 text-foreground">torchcrepe</code> stop VOT stay intact. Uses MIT, Apache-2.0, BSD, and ISC components only (excluding GPL/non-commercial <code class="rounded bg-muted px-1 py-0.5 text-foreground">MMS_FA</code>, <code class="rounded bg-muted px-1 py-0.5 text-foreground">parselmouth</code>, and <code class="rounded bg-muted px-1 py-0.5 text-foreground">openSMILE</code>).
+        </p>
+      </div>
+    </div>
+  </details>
 </div>

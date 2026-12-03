@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { translate } from '@/i18n';
-import type { Locale, PatientRecord } from '@/types/kotha-boli';
+import type { DialectId, Locale, PatientRecord } from '@/types/kotha-boli';
 
 interface ExceptionQueueProps {
   locale: Locale;
@@ -14,6 +14,17 @@ interface ExceptionQueueProps {
   onPivotSilent: (patientId: string) => void;
   onClearSwallowing: (patientId: string) => void;
   onInspectPatient: (patient: PatientRecord) => void;
+}
+
+function formatDialectLabel(dialect: DialectId, locale: Locale): string {
+  if (locale === 'bn') {
+    return dialect === 'standard' ? 'প্রমিত' : dialect === 'sylheti' ? 'সিলেটি' : 'চট্টগ্রামী';
+  }
+  return dialect.charAt(0).toUpperCase() + dialect.slice(1);
+}
+
+function formatClipCount(count: number): string {
+  return `${count} ${count === 1 ? 'clip' : 'clips'}`;
 }
 
 export function ExceptionQueue({
@@ -53,7 +64,7 @@ export function ExceptionQueue({
 
       {/* Priority 1: Swallowing safety exclusions */}
       {swallowingAlerts.map((patient) => (
-        <Alert key={patient.id} variant="destructive" className="border-destructive/40 bg-card">
+        <Alert key={patient.id} variant="destructive" className="border-destructive/35 bg-destructive/5">
           <AlertTriangle aria-hidden="true" />
           <AlertTitle className="flex flex-wrap items-center gap-2 text-foreground">
             <span>
@@ -63,7 +74,7 @@ export function ExceptionQueue({
               {locale === 'bn' ? 'গেলার নিরাপত্তা সতর্কতা' : 'Swallowing Safety Stop'}
             </Badge>
           </AlertTitle>
-          <AlertDescription className="mt-1 flex flex-col gap-3 text-muted-foreground">
+          <AlertDescription className="mt-1.5 flex flex-col gap-3 text-foreground/80">
             <p>
               {patient.swallowingReason ??
                 'Caregiver flagged coughing or wet voice during safety screen. Home drills remain paused.'}
@@ -73,6 +84,7 @@ export function ExceptionQueue({
                 type="button"
                 size="sm"
                 variant="outline"
+                className="bg-card"
                 onClick={() => onClearSwallowing(patient.id)}
               >
                 {locale === 'bn' ? 'ক্লিনিক কলের পর অনুমোদন' : 'Mark Reviewed After Clinic Call'}
@@ -80,11 +92,12 @@ export function ExceptionQueue({
               <Button
                 type="button"
                 size="sm"
-                variant="ghost"
+                variant="outline"
+                className="bg-card"
                 onClick={() => onInspectPatient(patient)}
               >
                 <LineChart data-icon="inline-start" aria-hidden="true" />
-                {locale === 'bn' ? 'গ্রাফ দেখুন' : 'Inspect Trends'}
+                {locale === 'bn' ? 'গ্রাফ দেখুন' : 'View Trends'}
               </Button>
             </div>
           </AlertDescription>
@@ -115,8 +128,8 @@ export function ExceptionQueue({
             </div>
             <CardDescription>
               {locale === 'bn'
-                ? 'শব্দ খুঁজে বলতে না পারায় অনুশীলন নীরব থাকছে—পুনরাবৃত্তি বা হ্যাঁ/না মোডে নিলে অংশগ্রহণ বাড়বে।'
-                : 'No voice onset detected in last 3 sessions. Pivot to guided repetition or yes/no mode to avoid frustration.'}
+                ? 'শব্দ খুঁজে বলতে না পারায় অনুশীলন নীরব থাকছে। পুনরাবৃত্তি বা হ্যাঁ/না মোডে নিলে অংশগ্রহণ বাড়বে।'
+                : 'No voice onset detected across the last 3 sessions. Pivot to guided repetition or yes/no mode.'}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center gap-2">
@@ -133,7 +146,7 @@ export function ExceptionQueue({
             {patient.consentedClipsCount > 0 ? (
               <AudioCueButton
                 src="/audio/bn/word-bhat.mp3"
-                label={locale === 'bn' ? 'ক্লিপ শুনুন (৬ দিন বাকি)' : 'Play Consented Clip (6d expiry)'}
+                label={locale === 'bn' ? `ক্লিপ শুনুন (${patient.clipExpiryDays} দিন বাকি)` : `Play Consented Clip (${patient.clipExpiryDays}d expiry)`}
                 playingLabel={translate(locale, 'common.playingAudio')}
                 size="default"
               />
@@ -145,7 +158,7 @@ export function ExceptionQueue({
               onClick={() => onInspectPatient(patient)}
             >
               <LineChart data-icon="inline-start" aria-hidden="true" />
-              {locale === 'bn' ? 'বিস্তারিত' : 'View Trends'}
+              {locale === 'bn' ? 'গ্রাফ দেখুন' : 'View Trends'}
             </Button>
           </CardContent>
         </Card>
@@ -164,11 +177,11 @@ export function ExceptionQueue({
                 <Badge>{locale === 'bn' ? '১ম দিনের অনুমোদন' : 'Day-1 Queue'}</Badge>
               </div>
               <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                Cohort {patient.cohortCode} · {patient.dialect}
+                Cohort {patient.cohortCode} · {formatDialectLabel(patient.dialect, locale)}
               </span>
             </div>
             <CardDescription>
-              {patient.startingTier} — Day-1 baseline: {patient.week1LatencySec}s onset, 11.2 dB CPP, 24 ms VOT.
+              {patient.startingTier}. Day-1 baseline: {patient.week1LatencySec}s onset, 11.2 dB CPP, 24 ms VOT.
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center gap-2">
@@ -181,7 +194,8 @@ export function ExceptionQueue({
               variant="outline"
               onClick={() => onInspectPatient(patient)}
             >
-              {locale === 'bn' ? 'বেসলাইন যাচাই' : 'Inspect Baseline'}
+              <LineChart data-icon="inline-start" aria-hidden="true" />
+              {locale === 'bn' ? 'গ্রাফ দেখুন' : 'View Trends'}
             </Button>
           </CardContent>
         </Card>
@@ -200,7 +214,7 @@ export function ExceptionQueue({
               </Badge>
             </div>
             <CardDescription>
-              Onset latency plateaued near {patient.currentLatencySec}s across Weeks 1–3 ({patient.consentedClipsCount} consented clips, {patient.clipExpiryDays}d expiry).
+              Onset latency plateaued near {patient.currentLatencySec}s across Weeks 1 to 3 ({formatClipCount(patient.consentedClipsCount)}, {patient.clipExpiryDays}d expiry).
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center gap-2">
@@ -221,7 +235,7 @@ export function ExceptionQueue({
               onClick={() => onInspectPatient(patient)}
             >
               <LineChart data-icon="inline-start" aria-hidden="true" />
-              {locale === 'bn' ? 'অ্যাকোস্টিক গ্রাফ' : 'Open Acoustic Chart'}
+              {locale === 'bn' ? 'গ্রাফ দেখুন' : 'View Trends'}
             </Button>
           </CardContent>
         </Card>

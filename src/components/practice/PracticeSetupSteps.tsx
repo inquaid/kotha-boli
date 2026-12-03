@@ -13,12 +13,18 @@ import type { ClassCohort, DialectId, Locale } from '@/types/kotha-boli';
 interface JoinStepProps {
   locale: Locale;
   cohorts: ClassCohort[];
+  activeCode: string;
+  onSelectPreset: (cohort: ClassCohort) => void;
   onJoin: (cohort: ClassCohort) => void;
 }
 
-export function JoinStep({ locale, cohorts, onJoin }: JoinStepProps) {
-  const [code, setCode] = React.useState(cohorts[0]?.code ?? '482910');
+export function JoinStep({ locale, cohorts, activeCode, onSelectPreset, onJoin }: JoinStepProps) {
+  const [code, setCode] = React.useState(activeCode);
   const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setCode(activeCode);
+  }, [activeCode]);
 
   function handleSubmit(e: React.SyntheticEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -33,7 +39,7 @@ export function JoinStep({ locale, cohorts, onJoin }: JoinStepProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-5" noValidate>
       <div className="flex flex-col gap-1.5 text-center">
         <h2 className="font-bengali text-2xl font-bold text-foreground">
           {translate(locale, 'practice.join.title')}
@@ -92,10 +98,11 @@ export function JoinStep({ locale, cohorts, onJoin }: JoinStepProps) {
               onClick={() => {
                 setCode(cohort.code);
                 setError(null);
+                onSelectPreset(cohort);
               }}
               className="tabular-nums"
             >
-              {cohort.code} — {locale === 'bn' ? cohort.nameBn : cohort.name}
+              {cohort.code} · {locale === 'bn' ? cohort.nameBn : cohort.name}
             </Button>
           ))}
         </div>
@@ -229,7 +236,7 @@ export function SafetyStep({ locale, onPass, onTriggerSafetyAlert }: SafetyStepP
         <Badge variant="outline" className="mx-auto border-cue text-cue-foreground">
           {locale === 'bn'
             ? 'থেরাপিস্ট ড্যাশবোর্ডে সতর্কবার্তা যুক্ত হয়েছে'
-            : 'Safety alert synced to /therapist dashboard'}
+            : 'Safety alert synced to Therapist Dashboard'}
         </Badge>
         <Button
           type="button"
@@ -258,7 +265,7 @@ export function SafetyStep({ locale, onPass, onTriggerSafetyAlert }: SafetyStepP
         {questions.map((q) => {
           const val = answers[q.key];
           return (
-            <div key={q.key} className="rounded-xl border border-border bg-card p-4 flex flex-col gap-3">
+            <div key={q.key} className="rounded-xl border border-border bg-background p-4 flex flex-col gap-3">
               <p className="font-bengali text-base font-medium leading-snug text-foreground">
                 {translate(locale, q.textKey)}
               </p>
@@ -388,7 +395,7 @@ export function NoiseAndBaselineStep({
         </p>
       </div>
 
-      <div className="rounded-xl border border-border bg-card p-4 flex flex-col gap-3">
+      <div className="rounded-xl border border-border bg-background p-4 flex flex-col gap-3">
         <div className="flex flex-col items-start gap-2">
           <span className="text-xs font-medium text-muted-foreground">
             {locale === 'bn' ? '১ম দিনের অ্যাকোস্টিক বেসলাইন' : 'Day-1 Acoustic Baseline'}
@@ -403,15 +410,15 @@ export function NoiseAndBaselineStep({
           </Badge>
         </div>
         <div className="grid grid-cols-3 gap-2 text-center">
-          <div className="rounded-lg bg-muted p-2.5">
+          <div className="rounded-lg bg-card border border-border p-2.5">
             <p className="text-lg font-bold text-foreground tabular-nums">6.9s</p>
             <p className="text-xs text-muted-foreground">{locale === 'bn' ? 'শব্দ শুরু' : 'Word Onset'}</p>
           </div>
-          <div className="rounded-lg bg-muted p-2.5">
+          <div className="rounded-lg bg-card border border-border p-2.5">
             <p className="text-lg font-bold text-foreground tabular-nums">11.2 dB</p>
             <p className="text-xs text-muted-foreground">CPP (/আ/)</p>
           </div>
-          <div className="rounded-lg bg-muted p-2.5">
+          <div className="rounded-lg bg-card border border-border p-2.5">
             <p className="text-lg font-bold text-foreground tabular-nums">24 ms</p>
             <p className="text-xs text-muted-foreground">{locale === 'bn' ? 'VOT পার্থক্য' : 'VOT Gap'}</p>
           </div>
