@@ -2,9 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Square, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
+const ASR_API_BASE = (
+  import.meta.env.PUBLIC_ASR_API_URL || 'http://localhost:8000'
+).replace(/\/$/, '');
+
 interface AudioCueButtonProps {
   src?: string;
   speechText?: string;
+  speechRate?: string;
   label: string;
   stopLabel?: string;
   size?: 'default' | 'sm' | 'lg' | 'xs';
@@ -15,6 +20,7 @@ interface AudioCueButtonProps {
 export function AudioCueButton({
   src,
   speechText,
+  speechRate = '-10%',
   label,
   stopLabel,
   size = 'sm',
@@ -48,19 +54,38 @@ export function AudioCueButton({
     };
   }, []);
 
-  const speakFallback = () => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !speechText) {
+  const speakSynthesisFallback = () => {
+    if (
+      typeof window === 'undefined' ||
+      !('speechSynthesis' in window) ||
+      !speechText
+    ) {
       setPlaying(false);
       return;
     }
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(speechText);
     utterance.lang = 'bn-BD';
-    utterance.rate = 0.85;
+    utterance.rate = speechRate.startsWith('-2') ? 0.68 : 0.88;
     utterance.onend = () => setPlaying(false);
     utterance.onerror = () => setPlaying(false);
     setPlaying(true);
     window.speechSynthesis.speak(utterance);
+  };
+
+  const playUrl = (url: string, onFail: () => void) => {
+    const audio = new Audio(url);
+    audioRef.current = audio;
+    audio.onended = () => setPlaying(false);
+    audio.onerror = () => {
+      audioRef.current = null;
+      onFail();
+    };
+    setPlaying(true);
+    audio.play().catch(() => {
+      audioRef.current = null;
+      onFail();
+    });
   };
 
   const handleToggle = () => {
@@ -69,23 +94,27 @@ export function AudioCueButton({
       return;
     }
 
-    if (src) {
-      const audio = new Audio(src);
-      audioRef.current = audio;
-      audio.onended = () => setPlaying(false);
-      audio.onerror = () => {
-        audioRef.current = null;
-        speakFallback();
-      };
-      setPlaying(true);
-      audio.play().catch(() => {
-        audioRef.current = null;
-        speakFallback();
+    const isSlowRequested = speechRate.startsWith('-2');
+    const cleanText = speechText?.trim();
+
+    if (cleanText) {
+      const ttsUrl = `${ASR_API_BASE}/api/tts?text=${encodeURIComponent(cleanText)}&rate=${encodeURIComponent(speechRate)}`;
+      playUrl(ttsUrl, () => {
+        if (src && !isSlowRequested) {
+          playUrl(src, speakSynthesisFallback);
+        } else {
+          speakSynthesisFallback();
+        }
       });
       return;
     }
 
-    speakFallback();
+    if (src) {
+      playUrl(src, speakSynthesisFallback);
+      return;
+    }
+
+    speakSynthesisFallback();
   };
 
   return (

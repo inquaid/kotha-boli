@@ -1,12 +1,16 @@
+import { buildClinicalWordProfile } from '@/data/bangla-therapy-lexicon';
 import type {
+  ArticulationRigId,
   AttemptOutcome,
   KothaBoliAppState,
   MispronouncedWordItem,
   PatientProfile,
+  PhonationType,
   PracticeStepItem,
   SpeechInputMode,
   SpeechRecordingSummary,
   TherapistAdjustmentRule,
+  TherapyStageType,
   WordScanToken,
 } from '@/types/kotha-boli';
 
@@ -20,19 +24,61 @@ export interface SampleSpeechPreset {
   intendedText: string;
 }
 
+export interface BackendTherapyPlanPayload {
+  expected_word: string;
+  spoken_word: string;
+  mismatch_type: 'substituted' | 'omitted';
+  articulation_rig: ArticulationRigId;
+  phonation: PhonationType;
+  articulation_label_bn: string;
+  articulation_label_en: string;
+  placement_cue_bn: string;
+  placement_cue_en: string;
+  carrier_phrase: string;
+  steps: Array<{
+    id: string;
+    stage_type: TherapyStageType;
+    syllable: string;
+    contrast_text?: string | null;
+    speech_rate: string;
+    cue_bn: string;
+    cue_en: string;
+  }>;
+}
+
 export const DEFAULT_PROMPT_SENTENCES: { id: string; text: string }[] = [
-  {
-    id: 'sent-short',
-    text: 'আমি সকালে গরম ভাত খাই',
-  },
-  {
-    id: 'sent-daily',
-    text: 'আমি সকালে গরম ভাত আর ডাল খাই তারপর গ্লাসে পরিষ্কার পানি পান করে ওষুধ খাই',
-  },
-  {
-    id: 'sent-family',
-    text: 'বাবা বাজারে গিয়ে নতুন ফল কলম খাতা আর খাবার নিয়ে রিকশায় বাড়ি ফিরলেন',
-  },
+  { id: 'sent-01', text: 'আমি সকালে গরম ভাত খাই' },
+  { id: 'sent-02', text: 'আমি ঠান্ডা পানি পান করি' },
+  { id: 'sent-03', text: 'মা রান্নাঘরে ডাল রান্না করছেন' },
+  { id: 'sent-04', text: 'বাবা বাজার থেকে ফল আনলেন' },
+  { id: 'sent-05', text: 'ভাই নতুন খাতা কলম কিনল' },
+  { id: 'sent-06', text: 'বোন সুন্দর ছবি আঁকতে পারে' },
+  { id: 'sent-07', text: 'আমরা একসাথে বাড়ি ফিরে যাব' },
+  { id: 'sent-08', text: 'দাদা বারান্দায় বসে চা খান' },
+  { id: 'sent-09', text: 'দাদি বিকেলে মিষ্টি পান খান' },
+  { id: 'sent-10', text: 'ছেলেটি লাল বল নিয়ে খেলছে' },
+  { id: 'sent-11', text: 'মেয়েটি প্রতিদিন বাংলা বই পড়ে' },
+  { id: 'sent-12', text: 'আমি সময়মতো ওষুধ খেয়ে নেব' },
+  { id: 'sent-13', text: 'আজ আকাশ খুব পরিষ্কার দেখাচ্ছে' },
+  { id: 'sent-14', text: 'বাইরে হালকা বাতাস বইতে শুরু' },
+  { id: 'sent-15', text: 'গরম দুধ স্বাস্থ্যের জন্য ভালো' },
+  { id: 'sent-16', text: 'টেবিলের ওপর একটি ঘড়ি আছে' },
+  { id: 'sent-17', text: 'চেয়ারে বসে একটু বিশ্রাম নিন' },
+  { id: 'sent-18', text: 'দরজা খুলে আলো ভেতরে আনো' },
+  { id: 'sent-19', text: 'গাছে নতুন সবুজ পাতা গজিয়েছে' },
+  { id: 'sent-20', text: 'নদীতে ছোট নৌকা ভেসে চলেছে' },
+  { id: 'sent-21', text: 'সাদা বিড়ালটি ছাদে ঘুমিয়ে আছে' },
+  { id: 'sent-22', text: 'সকালে পাখির ডাকে ঘুম ভাঙে' },
+  { id: 'sent-23', text: 'রিকশায় করে স্কুলে যেতে হয়' },
+  { id: 'sent-24', text: 'ফোন হাতে নিয়ে কথা বলো' },
+  { id: 'sent-25', text: 'খাবার আগে ভালো করে হাত ধোও' },
+  { id: 'sent-26', text: 'রাতে তাড়াতাড়ি ঘুমাতে যাওয়া ভালো' },
+  { id: 'sent-27', text: 'পকেটে রাখা চাবি খুঁজে পাচ্ছি' },
+  { id: 'sent-28', text: 'ফুলের বাগানে প্রজাপতি উড়ে বেড়ায়' },
+  { id: 'sent-29', text: 'শীতের সকালে রোদ খুব মিষ্টি' },
+  { id: 'sent-30', text: 'বৃষ্টি পড়লে ছাতা মাথায় দিও' },
+  { id: 'sent-31', text: 'ধীরে ধীরে স্পষ্ট করে বলুন' },
+  { id: 'sent-32', text: 'আমি প্রতিদিন বাংলা কথা বলি' },
 ];
 
 export const SAMPLE_SPEECH_PRESETS: SampleSpeechPreset[] = [
@@ -46,22 +92,22 @@ export const SAMPLE_SPEECH_PRESETS: SampleSpeechPreset[] = [
     intendedText: 'আমি সকালে গরম ভাত খাই',
   },
   {
-    id: 'sample-15-words',
-    labelBn: 'নমুনা: ১৫ শব্দ (৫টি ভুল)',
-    labelEn: 'Sample: 15 words (5 wrong)',
+    id: 'sample-lal-bol',
+    labelBn: 'নমুনা: লাল বল (নাল → লাল)',
+    labelEn: 'Sample: লাল বল (নাল → লাল)',
     mode: 'prompted',
-    promptText: 'আমি সকালে গরম ভাত আর ডাল খাই তারপর গ্লাসে পরিষ্কার পানি পান করে ওষুধ খাই',
-    spokenText: 'আমি সকালে গরম ধাত আর দাল খাই তারপর গিলাসে পরিষ্কার হানি পান করে ওসুদ খাই',
-    intendedText: 'আমি সকালে গরম ভাত আর ডাল খাই তারপর গ্লাসে পরিষ্কার পানি পান করে ওষুধ খাই',
+    promptText: 'ছেলেটি লাল বল নিয়ে খেলছে',
+    spokenText: 'ছেলেটি নাল বল নিয়ে খেলছে',
+    intendedText: 'ছেলেটি লাল বল নিয়ে খেলছে',
   },
   {
-    id: 'sample-market',
-    labelBn: 'নমুনা: বাজারের কথা (৪টি ভুল)',
-    labelEn: 'Sample: Market speech (4 wrong)',
+    id: 'sample-khata-kolom',
+    labelBn: 'নমুনা: খাতা কলম (কাতা → খাতা)',
+    labelEn: 'Sample: খাতা কলম (কাতা → খাতা)',
     mode: 'prompted',
-    promptText: 'বাবা বাজারে গিয়ে নতুন ফল কলম খাতা আর খাবার নিয়ে রিকশায় বাড়ি ফিরলেন',
-    spokenText: 'বাবা বাজারে গিয়ে নতুন পল কলম কাতা আর কাবার নিয়ে রিকশায় বারি ফিরলেন',
-    intendedText: 'বাবা বাজারে গিয়ে নতুন ফল কলম খাতা আর খাবার নিয়ে রিকশায় বাড়ি ফিরলেন',
+    promptText: 'ভাই নতুন খাতা কলম কিনল',
+    spokenText: 'ভাই নতুন কাতা কলম কিনল',
+    intendedText: 'ভাই নতুন খাতা কলম কিনল',
   },
 ];
 
@@ -90,6 +136,7 @@ const KNOWN_CORRECTIONS: Record<string, string> = {
   হাত: 'ভাত',
   ধাত: 'ভাত',
   বাত: 'ভাত',
+  নাল: 'লাল',
   দাল: 'ডাল',
   গিলাসে: 'গ্লাসে',
   হানি: 'পানি',
@@ -101,13 +148,6 @@ const KNOWN_CORRECTIONS: Record<string, string> = {
   লিশা: 'রিকশা',
 };
 
-const BANGLA_CONSONANTS = new Set([
-  'ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ', 'ছ', 'জ', 'ঝ', 'ট', 'ঠ', 'ড', 'ঢ', 'ণ',
-  'ত', 'থ', 'দ', 'ধ', 'ন', 'প', 'ফ', 'ব', 'ভ', 'ম', 'য', 'র', 'ল', 'শ',
-  'ষ', 'স', 'হ', 'ড়', 'ঢ়', 'য়',
-]);
-
-const BANGLA_VOWEL_SIGNS = ['ু', 'ো', 'া', 'ি', 'ে'];
 const PUNCT_AND_ZW_RE = /[।,!?.;:"'()[\]{}—–\-_/\\|\u200b-\u200d\ufeff]+/g;
 const DELETE_COST = 1.15;
 const INSERT_COST = 1.15;
@@ -132,14 +172,6 @@ function splitBanglaSyllables(word: string): string[] {
   );
   if (matches && matches.length > 0) return matches;
   return Array.from(clean);
-}
-
-function firstConsonant(word: string): string {
-  const clean = normalizeBanglaWord(word);
-  for (const ch of clean) {
-    if (BANGLA_CONSONANTS.has(ch)) return ch;
-  }
-  return splitBanglaSyllables(clean)[0] ?? 'আ';
 }
 
 function charEditDistance(a: string, b: string): number {
@@ -178,7 +210,7 @@ export function inferEasySounds(tokens: WordScanToken[]): string[] {
     }
   }
   if (found.size === 0) {
-    return ['মা', 'মু', 'মো'];
+    return ['মা', 'আ', 'মি'];
   }
   return Array.from(found).slice(0, 6);
 }
@@ -305,61 +337,33 @@ export function alignBanglaWords(
   });
 }
 
-function buildDynamicSyllables(
-  expected: string,
-  easySounds: string[],
-  targetReps: number,
-): string[] {
-  const c = firstConsonant(expected);
-  const preferredVowels = BANGLA_VOWEL_SIGNS.filter((v) =>
-    easySounds.some((s) => s.includes(v)),
-  );
-  const vowels = preferredVowels.length > 0 ? preferredVowels : ['ু', 'ো', 'া'];
-
-  const baseRungs: string[] = [c];
-  for (const v of vowels.slice(0, 3)) {
-    baseRungs.push(`${c}${v}`);
-  }
-  if (!baseRungs.includes(`${c}া`)) {
-    baseRungs.push(`${c}া`);
-  }
-  const syls = splitBanglaSyllables(expected);
-  if (syls.length >= 2) {
-    const mid = syls.slice(0, syls.length - 1).join('');
-    if (mid && !baseRungs.includes(mid)) baseRungs.push(mid);
-  }
-  baseRungs.push(expected);
-
-  const count = Math.max(5, Math.min(10, targetReps));
-  if (baseRungs.length >= count) {
-    return [...baseRungs.slice(0, count - 1), expected];
-  }
-
-  const expanded: string[] = [];
-  let idx = 0;
-  while (expanded.length < count - 1) {
-    expanded.push(baseRungs[idx % (baseRungs.length - 1)]!);
-    idx += 1;
-  }
-  expanded.push(expected);
-  return expanded;
-}
+const DEFAULT_STAGE_ORDER: TherapyStageType[] = [
+  'minimal_pair',
+  'mouth_placement',
+  'anchor_position',
+  'target_word',
+  'carrier_phrase',
+];
 
 export function makePracticeSteps(
   syllables: string[],
   targetWord: string,
 ): PracticeStepItem[] {
   return syllables.map((syl, idx) => {
+    const stageType =
+      DEFAULT_STAGE_ORDER[Math.min(idx, DEFAULT_STAGE_ORDER.length - 1)]!;
     const isFinal = syl === targetWord && idx === syllables.length - 1;
     return {
       id: `step-${idx}-${syl}`,
+      stageType,
       syllable: syl,
+      speechRate: idx <= 2 ? '-15%' : '+0%',
       cueBn: isFinal
         ? `পুরো শব্দটি স্পষ্টভাবে বলুন: "${syl}"`
-        : `সহজ ধ্বনি থেকে শুরু করুন: "${syl}"`,
+        : `থেরাপিস্ট নির্ধারিত ধাপ অনুশীলন করুন: "${syl}"`,
       cueEn: isFinal
         ? `Speak the complete word clearly: "${syl}"`
-        : `Start comfortably from this syllable: "${syl}"`,
+        : `Practice therapist-calibrated step: "${syl}"`,
       audioSrc: STATIC_AUDIO_BY_TEXT[syl],
       status: idx === 0 ? 'current' : 'pending',
     };
@@ -374,6 +378,8 @@ export function generateWordItem(params: {
   mismatchType: 'substituted' | 'omitted';
   easySounds: string[];
   learnedRules: TherapistAdjustmentRule[];
+  sentenceText?: string;
+  backendPlan?: BackendTherapyPlanPayload;
   confidence?: number;
 }): MispronouncedWordItem {
   const {
@@ -384,6 +390,8 @@ export function generateWordItem(params: {
     mismatchType,
     easySounds,
     learnedRules,
+    sentenceText,
+    backendPlan,
   } = params;
 
   const rawPattern = detectErrorPattern(spokenWord, expectedWord);
@@ -398,11 +406,35 @@ export function generateWordItem(params: {
 
   const finalExpected = matchedRule?.expectedOverride ?? expectedWord;
   const finalPattern = detectErrorPattern(spokenWord, finalExpected);
-  const reps = matchedRule?.preferredReps ?? (finalExpected.length >= 4 ? 7 : 5);
-  const syllables =
-    matchedRule && matchedRule.preferredSyllables.length > 0
-      ? matchedRule.preferredSyllables
-      : buildDynamicSyllables(finalExpected, easySounds, reps);
+
+  const sentencePool = [
+    ...(sentenceText ? [sentenceText] : []),
+    ...DEFAULT_PROMPT_SENTENCES.map((s) => s.text),
+  ];
+
+  const localProfile = buildClinicalWordProfile({
+    expectedWord: finalExpected,
+    spokenWord,
+    sentencePool,
+    staticAudioMap: STATIC_AUDIO_BY_TEXT,
+  });
+
+  const baseSteps: PracticeStepItem[] =
+    backendPlan && !matchedRule
+      ? backendPlan.steps.map((s, idx) => ({
+          id: s.id,
+          stageType: s.stage_type,
+          syllable: s.syllable,
+          contrastText: s.contrast_text ?? undefined,
+          speechRate: s.speech_rate,
+          cueBn: s.cue_bn,
+          cueEn: s.cue_en,
+          audioSrc: STATIC_AUDIO_BY_TEXT[s.syllable],
+          status: idx === 0 ? 'current' : 'pending',
+        }))
+      : matchedRule && matchedRule.preferredSyllables.length > 0
+        ? makePracticeSteps(matchedRule.preferredSyllables, finalExpected)
+        : localProfile.steps;
 
   return {
     id: `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -414,11 +446,23 @@ export function generateWordItem(params: {
     errorPattern: finalPattern,
     confidence: params.confidence ?? 0.56,
     easySoundAnchor: easySounds.slice(0, 3).join(', '),
-    repsTarget: syllables.length,
+    articulationRig: backendPlan?.articulation_rig ?? localProfile.articulationRig,
+    phonation: backendPlan?.phonation ?? localProfile.phonation,
+    articulationLabelBn:
+      backendPlan?.articulation_label_bn ?? localProfile.articulationLabelBn,
+    articulationLabelEn:
+      backendPlan?.articulation_label_en ?? localProfile.articulationLabelEn,
+    placementCueBn:
+      backendPlan?.placement_cue_bn ?? localProfile.placementCueBn,
+    placementCueEn:
+      backendPlan?.placement_cue_en ?? localProfile.placementCueEn,
+    carrierPhrase: backendPlan?.carrier_phrase ?? localProfile.carrierPhrase,
+    repsTarget: baseSteps.length,
     repsCompleted: 0,
     mastered: false,
     therapistAdjusted: Boolean(matchedRule),
-    practices: makePracticeSteps(syllables, finalExpected),
+    slowModeSuggested: false,
+    practices: baseSteps,
     currentStepIndex: 0,
     updatedAt: new Date().toISOString(),
   };
@@ -436,6 +480,7 @@ export function buildRecordingFromComparison(params: {
   accuracyPct: number;
   easySounds: string[];
   tokens: WordScanToken[];
+  therapyPlans?: BackendTherapyPlanPayload[];
   learnedRules: TherapistAdjustmentRule[];
 }): { recording: SpeechRecordingSummary; newWords: MispronouncedWordItem[] } {
   const recordingId = `rec-${Date.now()}`;
@@ -443,7 +488,7 @@ export function buildRecordingFromComparison(params: {
     (t) => t.status === 'substituted' || t.status === 'omitted',
   );
 
-  const newWords = wrongTokens.map((t) =>
+  const newWords = wrongTokens.map((t, idx) =>
     generateWordItem({
       patientId: params.patientId,
       recordingId,
@@ -452,6 +497,8 @@ export function buildRecordingFromComparison(params: {
       mismatchType: t.status === 'omitted' ? 'omitted' : 'substituted',
       easySounds: params.easySounds,
       learnedRules: params.learnedRules,
+      sentenceText: params.desiredSentence,
+      backendPlan: params.therapyPlans?.[idx],
     }),
   );
 
@@ -533,6 +580,7 @@ export function recalibrateWordSession(
       repsCompleted: completed.length,
       repsTarget: completed.length,
       mastered: true,
+      slowModeSuggested: false,
       lastRecalibrationBn: `অভিনন্দন! "${word.expectedWord}" শব্দটি সফলভাবে আয়ত্ত হয়েছে।`,
       lastRecalibrationEn: `Mastered! "${word.expectedWord}" pronounced clearly.`,
       updatedAt: new Date().toISOString(),
@@ -543,17 +591,17 @@ export function recalibrateWordSession(
     const current = nextPractices[idx];
     if (current) {
       current.status = 'recalibrated';
-      const comfortAnchor = firstConsonant(word.expectedWord);
-      const warmupSyllable = `${comfortAnchor}ু`;
-      const inserted: PracticeStepItem = {
+      const slowStep: PracticeStepItem = {
         id: `recal-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-        syllable: current.syllable === warmupSyllable ? comfortAnchor : warmupSyllable,
-        cueBn: `সহজ বিরতি: আগে "${current.syllable === warmupSyllable ? comfortAnchor : warmupSyllable}" হালকাভাবে বলুন`,
-        cueEn: `Comfort warmup: ease into "${current.syllable === warmupSyllable ? comfortAnchor : warmupSyllable}" first`,
-        audioSrc: STATIC_AUDIO_BY_TEXT[warmupSyllable],
+        stageType: 'mouth_placement',
+        syllable: word.expectedWord,
+        speechRate: '-25%',
+        cueBn: `ধীরগতি সমন্বয়: মুখের অ্যানিমেশন ০.৬× গতিতে দেখে একসাথে ধীরে বলুন: ${word.placementCueBn}`,
+        cueEn: `Slow SPT scaffold: follow the 0.6x mouth animation slowly: ${word.placementCueEn}`,
+        audioSrc: STATIC_AUDIO_BY_TEXT[word.expectedWord],
         status: 'current',
       };
-      nextPractices.splice(idx + 1, 0, inserted);
+      nextPractices.splice(idx + 1, 0, slowStep);
       idx = idx + 1;
     }
     return {
@@ -562,8 +610,9 @@ export function recalibrateWordSession(
       currentStepIndex: idx,
       repsTarget: nextPractices.length,
       repsCompleted: word.repsCompleted + 1,
-      lastRecalibrationBn: `অসুবিধা নেই: এআই সহজ "${nextPractices[idx]?.syllable}" অনুশীলন যোগ করে ধাপ পুনর্বিন্যাস করেছে।`,
-      lastRecalibrationEn: `No rush: AI inserted an easier "${nextPractices[idx]?.syllable}" warmup and recalibrated upcoming steps.`,
+      slowModeSuggested: true,
+      lastRecalibrationBn: `অসুবিধা নেই: এআই ধীরগতির (-২৫%) অডিও ও ০.৬× মুখের অবস্থান গাইড চালু করে ধাপ সহজ করেছে।`,
+      lastRecalibrationEn: `No rush: AI switched to slow (-25%) audio and 0.6x mouth placement guidance before retrying.`,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -580,8 +629,9 @@ export function recalibrateWordSession(
       repsCompleted: nextPractices.length,
       repsTarget: nextPractices.length,
       mastered: true,
-      lastRecalibrationBn: `চমৎকার! "${word.expectedWord}" সব ধাপ শেষ করে আয়ত্ত হয়েছে।`,
-      lastRecalibrationEn: `Great! Completed all adaptive steps and mastered "${word.expectedWord}".`,
+      slowModeSuggested: false,
+      lastRecalibrationBn: `চমৎকার! "${word.expectedWord}" এর সব ক্লিনিকাল ধাপ সম্পন্ন হয়েছে।`,
+      lastRecalibrationEn: `Great! Completed all clinical therapy stages for "${word.expectedWord}".`,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -592,8 +642,9 @@ export function recalibrateWordSession(
     practices: nextPractices,
     currentStepIndex: nextIdx,
     repsCompleted: word.repsCompleted + 1,
-    lastRecalibrationBn: `সুন্দর হয়েছে! পরবর্তী ধাপ "${nextPractices[nextIdx]!.syllable}"-এ এগিয়ে নেওয়া হলো।`,
-    lastRecalibrationEn: `Comfortable! AI advanced the session to "${nextPractices[nextIdx]!.syllable}".`,
+    slowModeSuggested: false,
+    lastRecalibrationBn: `সুন্দর হয়েছে! পরের ধাপে এগিয়ে নেওয়া হলো।`,
+    lastRecalibrationEn: `Clear production! Advancing to the next clinical step.`,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -615,19 +666,7 @@ const SEED_PATIENTS: PatientProfile[] = [
   },
 ];
 
-const SEED_LEARNED_RULES: TherapistAdjustmentRule[] = [
-  {
-    id: 'rule-seed-1',
-    patientId: 'pat-karim',
-    errorPattern: 'ভা → হা',
-    spokenOverride: 'হাত',
-    expectedOverride: 'ভাত',
-    preferredSyllables: ['ভ', 'ভু', 'ভো', 'ভা', 'ভাত'],
-    preferredReps: 5,
-    note: 'Start with rounded ভু/ভো before final -ত closure',
-    createdAt: '2026-12-10T10:00:00.000Z',
-  },
-];
+const SEED_LEARNED_RULES: TherapistAdjustmentRule[] = [];
 
 const SEED_ANALYSIS = analyzeUtterance({
   patientId: 'pat-karim',
@@ -638,7 +677,7 @@ const SEED_ANALYSIS = analyzeUtterance({
 });
 
 export const INITIAL_APP_STATE: KothaBoliAppState = {
-  version: 5,
+  version: 6,
   activePatientId: 'pat-karim',
   patients: SEED_PATIENTS,
   recordings: [SEED_ANALYSIS.recording],

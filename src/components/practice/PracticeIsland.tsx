@@ -20,6 +20,7 @@ import {
   buildRecordingFromComparison,
   INITIAL_APP_STATE,
   recalibrateWordSession,
+  type BackendTherapyPlanPayload,
 } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
 import {
@@ -54,6 +55,7 @@ interface CompareApiResponse {
   accuracy_pct: number;
   easy_sounds: string[];
   tokens: CompareApiToken[];
+  therapy_plans?: BackendTherapyPlanPayload[];
 }
 
 const ASR_API_BASE = (
@@ -186,6 +188,7 @@ export function PracticeIsland() {
               errorPattern: t.error_pattern ?? undefined,
             }),
           ),
+          therapyPlans: backendResult.therapy_plans,
           learnedRules: appState.learnedRules,
         })
       : analyzeUtterance({

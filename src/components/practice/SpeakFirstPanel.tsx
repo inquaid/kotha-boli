@@ -22,6 +22,13 @@ import {
 } from '@/components/ui/card';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { AudioCueButton } from '@/components/practice/AudioCueButton';
 import {
   DEFAULT_PROMPT_SENTENCES,
@@ -119,6 +126,13 @@ export function SpeakFirstPanel({
     setPromptIndex(nextIdx);
     const nextPrompt = DEFAULT_PROMPT_SENTENCES[nextIdx]!;
     setDesiredSentence(nextPrompt.text);
+  };
+
+  const handleSelectPrompt = (sentenceId: string) => {
+    const idx = DEFAULT_PROMPT_SENTENCES.findIndex((p) => p.id === sentenceId);
+    if (idx < 0) return;
+    setPromptIndex(idx);
+    setDesiredSentence(DEFAULT_PROMPT_SENTENCES[idx]!.text);
   };
 
   const handleApplyPreset = (presetId: string) => {
@@ -361,21 +375,67 @@ export function SpeakFirstPanel({
                 <p className="font-bengali text-lg leading-relaxed font-semibold text-foreground">
                   {desiredSentence}
                 </p>
-                <Field>
-                  <FieldLabel
-                    htmlFor="desired-sentence-input"
-                    className="text-xs text-muted-foreground"
-                  >
-                    {translate(locale, 'speak.promptInputLabel')}
-                  </FieldLabel>
-                  <Input
-                    id="desired-sentence-input"
-                    value={desiredSentence}
-                    onChange={(e) => setDesiredSentence(e.target.value)}
-                    placeholder={translate(locale, 'speak.promptPlaceholder')}
-                    className="font-bengali h-9 bg-card"
-                  />
-                </Field>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel
+                      htmlFor="prompt-sentence-select"
+                      className="text-xs text-muted-foreground"
+                    >
+                      {translate(locale, 'speak.promptSelectLabel')}
+                    </FieldLabel>
+                    <Select
+                      value={
+                        DEFAULT_PROMPT_SENTENCES[
+                          promptIndex % DEFAULT_PROMPT_SENTENCES.length
+                        ]?.id ?? 'sent-01'
+                      }
+                      onValueChange={handleSelectPrompt}
+                    >
+                      <SelectTrigger
+                        id="prompt-sentence-select"
+                        className="font-bengali h-9 w-full bg-card"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-64">
+                        {DEFAULT_PROMPT_SENTENCES.map((item, idx) => (
+                          <SelectItem
+                            key={item.id}
+                            value={item.id}
+                            className="font-bengali"
+                          >
+                            {idx + 1}. {item.text}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+
+                  <Field>
+                    <div className="flex items-center justify-between gap-2">
+                      <FieldLabel
+                        htmlFor="desired-sentence-input"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {translate(locale, 'speak.promptInputLabel')}
+                      </FieldLabel>
+                      <Badge variant="outline" className="text-[10px]">
+                        {translate(locale, 'speak.comingSoonTag')}
+                      </Badge>
+                    </div>
+                    <Input
+                      id="desired-sentence-input"
+                      value=""
+                      disabled
+                      readOnly
+                      placeholder={translate(locale, 'speak.promptPlaceholder')}
+                      className="font-bengali h-9 bg-muted/40"
+                    />
+                  </Field>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {translate(locale, 'speak.customSentenceComingSoon')}
+                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -650,12 +710,17 @@ export function SpeakFirstPanel({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            <span className="font-bengali rounded-md border border-primary/25 bg-primary/8 px-2 py-0.5 font-medium text-primary">
+                              {locale === 'bn'
+                                ? word.articulationLabelBn
+                                : word.articulationLabelEn}
+                            </span>
                             <span className="font-bengali rounded-md border border-border bg-muted/40 px-2 py-0.5 text-foreground">
                               {word.errorPattern}
                             </span>
                             <span className="font-bengali rounded-md bg-positive-surface/70 px-2 py-0.5 text-positive-foreground">
-                              {translate(locale, 'scan.easyAnchor', {
-                                sound: word.easySoundAnchor,
+                              {translate(locale, 'session.carrierBadge', {
+                                phrase: word.carrierPhrase,
                               })}
                             </span>
                             <span className="tabular-nums">
@@ -672,14 +737,9 @@ export function SpeakFirstPanel({
                                 key={step.id}
                                 className="font-bengali rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs text-foreground"
                               >
-                                {step.syllable}
+                                {translate(locale, `stage.${step.stageType}`)}
                               </span>
                             ))}
-                            {word.practices.length > 5 ? (
-                              <span className="px-1 py-0.5 text-xs text-muted-foreground tabular-nums">
-                                +{word.practices.length - 5}
-                              </span>
-                            ) : null}
                           </div>
                         </div>
 

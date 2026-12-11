@@ -18,7 +18,7 @@ for (const route of routes) {
   });
 }
 
-test('patient compares desired sentence with spoken input, aligns skipped words, and opens 1-word session', async ({
+test('patient selects curated sentence, compares DP alignment, and uses clinical 5-step mouth animation session', async ({
   page,
 }) => {
   await page.goto('/practice');
@@ -27,10 +27,13 @@ test('patient compares desired sentence with spoken input, aligns skipped words,
   // Switch to English UI for readable assertions
   await page.getByRole('button', { name: /English/i }).click();
 
-  // Sentence Prompt is active by default; Free Speech shows Coming Soon
+  // Sentence Prompt is active by default; custom sentence input is disabled (Coming Soon)
   await expect(
     page.getByRole('button', { name: 'Sentence Prompt', pressed: true }),
   ).toBeVisible();
+  await expect(page.getByLabel('Custom sentence editor')).toBeDisabled();
+
+  // Free Speech displays Coming Soon notice
   await page.getByRole('button', { name: /Free Speech/i }).click();
   await expect(page.getByText('Free Speech is coming soon')).toBeVisible();
   await page.getByRole('button', { name: 'Switch to Sentence Prompt' }).click();
@@ -47,13 +50,20 @@ test('patient compares desired sentence with spoken input, aligns skipped words,
     page.getByRole('tabpanel').getByText(/60% matched \(3\/5\)/i),
   ).toBeVisible();
 
-  // Enter dedicated 1-word session for a detected word and test recalibration
+  // Enter dedicated 1-word session -> Step 1 Minimal Pair Contrast
   await page.getByRole('button', { name: /Start Session/i }).first().click();
   await expect(page.getByText('Focused 1-Word Session')).toBeVisible();
+  await expect(page.getByText('1. Contrast').first()).toBeVisible();
 
+  // Advance to Step 2 Mouth Guide -> verify MouthAnimationGuide Slow 0.6x toggle
+  await page.getByRole('button', { name: /Comfortable & clear/i }).click();
+  await expect(page.getByRole('button', { name: 'Slow 0.6x' })).toBeVisible();
+
+  // Trigger Struggling -> verify slow SPT recalibration triggers
   await page.getByRole('button', { name: /Struggling/i }).click();
   await expect(page.getByText('AI Live Recalibration')).toBeVisible();
 
+  // Master the word and open Progress tab
   await page.getByRole('button', { name: /Pronounced word properly/i }).click();
   await expect(page.getByText('Word session complete')).toBeVisible();
 
@@ -69,7 +79,7 @@ test('therapist adjusts word plan and AI remembers learned rule', async ({
 
   await page.getByRole('button', { name: /Adjust & Teach AI/i }).first().click();
   const syllablesInput = page.getByLabel(/Practice syllable sequence/i);
-  await syllablesInput.fill('ভ, ভা, ভু, ভো, ভাত, ভাত');
+  await syllablesInput.fill('ভ, ভা, ভাই, ভাত, গরম ভাত');
   await page.getByRole('button', { name: /Save & Teach AI/i }).click();
 
   await expect(page.getByText('Therapist Tuned').first()).toBeVisible();

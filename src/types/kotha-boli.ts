@@ -6,6 +6,27 @@ export type AttemptOutcome = 'comfortable' | 'struggling' | 'mastered';
 
 export type WordTokenStatus = 'matched' | 'substituted' | 'omitted' | 'extra';
 
+export type TherapyStageType =
+  | 'minimal_pair'
+  | 'mouth_placement'
+  | 'anchor_position'
+  | 'target_word'
+  | 'carrier_phrase';
+
+export type ArticulationRigId =
+  | 'bilabial_oral'
+  | 'bilabial_aspirated'
+  | 'bilabial_nasal'
+  | 'dental_oral'
+  | 'dental_aspirated'
+  | 'alveolar_liquid'
+  | 'alveolar_nasal'
+  | 'retroflex'
+  | 'velar'
+  | 'palatal_open';
+
+export type PhonationType = 'voiceless' | 'modal' | 'breathy' | 'nasal';
+
 export interface WordScanToken {
   index: number;
   spoken: string;
@@ -17,7 +38,10 @@ export interface WordScanToken {
 
 export interface PracticeStepItem {
   id: string;
+  stageType: TherapyStageType;
   syllable: string;
+  contrastText?: string;
+  speechRate?: string;
   cueBn: string;
   cueEn: string;
   audioSrc?: string;
@@ -34,10 +58,18 @@ export interface MispronouncedWordItem {
   errorPattern: string;
   confidence: number;
   easySoundAnchor: string;
+  articulationRig: ArticulationRigId;
+  phonation: PhonationType;
+  articulationLabelBn: string;
+  articulationLabelEn: string;
+  placementCueBn: string;
+  placementCueEn: string;
+  carrierPhrase: string;
   repsTarget: number;
   repsCompleted: number;
   mastered: boolean;
   therapistAdjusted: boolean;
+  slowModeSuggested?: boolean;
   lastRecalibrationBn?: string;
   lastRecalibrationEn?: string;
   practices: PracticeStepItem[];

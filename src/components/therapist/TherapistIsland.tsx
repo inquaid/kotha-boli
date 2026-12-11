@@ -277,6 +277,11 @@ export function TherapistIsland() {
                       <Badge variant="outline" className="font-mono text-[11px]">
                         {word.errorPattern}
                       </Badge>
+                      <Badge variant="secondary" className="font-bengali text-[11px]">
+                        {locale === 'bn'
+                          ? word.articulationLabelBn
+                          : word.articulationLabelEn}
+                      </Badge>
                       {word.therapistAdjusted ? (
                         <Badge variant="secondary">
                           <Sparkles aria-hidden="true" />

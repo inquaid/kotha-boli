@@ -39,6 +39,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     "huggingface-hub>=0.24.0" \
     "nemo_toolkit[asr]>=2.3.0"
 
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system "edge-tts>=7.0.0"
+
 COPY app ./app
 
 EXPOSE 8000
