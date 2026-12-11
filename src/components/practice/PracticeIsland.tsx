@@ -17,6 +17,7 @@ import { ProgressPanel } from '@/components/practice/ProgressPanel';
 import { SpeakFirstPanel } from '@/components/practice/SpeakFirstPanel';
 import {
   analyzeUtterance,
+  buildRecordingFromComparison,
   INITIAL_APP_STATE,
   recalibrateWordSession,
 } from '@/data/speech-demo-data';
@@ -31,7 +32,57 @@ import type {
   KothaBoliAppState,
   Locale,
   SpeechInputMode,
+  WordScanToken,
+  WordTokenStatus,
 } from '@/types/kotha-boli';
+
+interface CompareApiToken {
+  index: number;
+  spoken: string;
+  expected: string;
+  status: WordTokenStatus;
+  is_wrong: boolean;
+  error_pattern?: string | null;
+}
+
+interface CompareApiResponse {
+  desired_sentence: string;
+  spoken_transcript: string;
+  total_words: number;
+  matched_count: number;
+  wrong_count: number;
+  accuracy_pct: number;
+  easy_sounds: string[];
+  tokens: CompareApiToken[];
+}
+
+const ASR_API_BASE = (
+  import.meta.env.PUBLIC_ASR_API_URL || 'http://localhost:8000'
+).replace(/\/$/, '');
+
+async function compareViaBackend(
+  desiredSentence: string,
+  spokenText: string,
+): Promise<CompareApiResponse | null> {
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 2500);
+    const response = await fetch(`${ASR_API_BASE}/api/compare`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        desired_sentence: desiredSentence,
+        spoken_text: spokenText,
+      }),
+      signal: controller.signal,
+    });
+    clearTimeout(timeoutId);
+    if (!response.ok) return null;
+    return (await response.json()) as CompareApiResponse;
+  } catch {
+    return null;
+  }
+}
 
 export function PracticeIsland() {
   const [hydrated, setHydrated] = useState(false);
@@ -47,8 +98,13 @@ export function PracticeIsland() {
     setHydrated(true);
     const loaded = loadAppState();
     setAppState(loaded);
+    const latestRec = loaded.recordings.find(
+      (r) => r.patientId === loaded.activePatientId,
+    );
     const firstWord = loaded.words.find(
-      (w) => w.patientId === loaded.activePatientId,
+      (w) =>
+        w.patientId === loaded.activePatientId &&
+        (!latestRec || w.recordingId === latestRec.id),
     );
     setSelectedWordId(firstWord?.id);
   }, []);
@@ -65,18 +121,31 @@ export function PracticeIsland() {
   const patientRecordings = appState.recordings.filter(
     (r) => r.patientId === activePatient.id,
   );
+  const latestRecording = patientRecordings[0];
   const patientWords = appState.words.filter(
     (w) => w.patientId === activePatient.id,
   );
-  const activeQueueCount = patientWords.filter((w) => !w.mastered).length;
+  const currentScanWords = latestRecording
+    ? patientWords.filter((w) => w.recordingId === latestRecording.id)
+    : [];
+  const activeQueueCount = currentScanWords.filter((w) => !w.mastered).length;
   const selectedWord =
-    patientWords.find((w) => w.id === selectedWordId) ?? patientWords[0];
-  const nextUnmasteredWord = patientWords.find(
+    currentScanWords.find((w) => w.id === selectedWordId) ??
+    patientWords.find((w) => w.id === selectedWordId) ??
+    currentScanWords[0];
+  const nextUnmasteredWord = currentScanWords.find(
     (w) => !w.mastered && w.id !== selectedWord?.id,
   );
 
   const handlePatientChange = (patientId: string) => {
-    const nextWords = appState.words.filter((w) => w.patientId === patientId);
+    const latestRec = appState.recordings.find(
+      (r) => r.patientId === patientId,
+    );
+    const nextWords = appState.words.filter(
+      (w) =>
+        w.patientId === patientId &&
+        (!latestRec || w.recordingId === latestRec.id),
+    );
     const next: KothaBoliAppState = {
       ...appState,
       activePatientId: patientId,
@@ -85,36 +154,54 @@ export function PracticeIsland() {
     setSelectedWordId(nextWords[0]?.id);
   };
 
-  const handleAnalyzeSpeech = (payload: {
+  const handleAnalyzeSpeech = async (payload: {
     mode: SpeechInputMode;
     spokenText: string;
     promptText?: string;
   }) => {
-    const { recording, newWords } = analyzeUtterance({
-      patientId: activePatient.id,
-      mode: payload.mode,
-      spokenText: payload.spokenText,
-      promptText: payload.promptText,
-      learnedRules: appState.learnedRules,
-    });
+    const desired = payload.promptText?.trim() ?? '';
+    const backendResult = desired
+      ? await compareViaBackend(desired, payload.spokenText)
+      : null;
 
-    const mergedWords = [...appState.words];
-    for (const candidate of newWords) {
-      const existingIdx = mergedWords.findIndex(
-        (w) =>
-          w.patientId === candidate.patientId &&
-          w.expectedWord === candidate.expectedWord &&
-          !w.mastered,
-      );
-      if (existingIdx >= 0) {
-        mergedWords[existingIdx] = {
-          ...candidate,
-          id: mergedWords[existingIdx]!.id,
-        };
-      } else {
-        mergedWords.unshift(candidate);
-      }
-    }
+    const { recording, newWords } = backendResult
+      ? buildRecordingFromComparison({
+          patientId: activePatient.id,
+          mode: payload.mode,
+          promptText: desired,
+          desiredSentence: backendResult.desired_sentence,
+          spokenTranscript: backendResult.spoken_transcript,
+          totalWords: backendResult.total_words,
+          matchedCount: backendResult.matched_count,
+          wrongCount: backendResult.wrong_count,
+          accuracyPct: backendResult.accuracy_pct,
+          easySounds: backendResult.easy_sounds,
+          tokens: backendResult.tokens.map(
+            (t): WordScanToken => ({
+              index: t.index,
+              spoken: t.spoken,
+              expected: t.expected,
+              status: t.status,
+              isWrong: t.is_wrong,
+              errorPattern: t.error_pattern ?? undefined,
+            }),
+          ),
+          learnedRules: appState.learnedRules,
+        })
+      : analyzeUtterance({
+          patientId: activePatient.id,
+          mode: payload.mode,
+          spokenText: payload.spokenText,
+          promptText: payload.promptText,
+          learnedRules: appState.learnedRules,
+        });
+
+    // Replace active unmastered queue for this patient with the fresh scan's mapped mismatches
+    // while retaining other patients' words and previously mastered progress history.
+    const preservedWords = appState.words.filter(
+      (w) => w.patientId !== activePatient.id || w.mastered,
+    );
+    const mergedWords = [...newWords, ...preservedWords];
 
     const updatedPatients = appState.patients.map((p) =>
       p.id === activePatient.id
@@ -129,16 +216,17 @@ export function PracticeIsland() {
       words: mergedWords,
     };
     updateState(nextState);
-
-    if (newWords[0]) {
-      setSelectedWordId(newWords[0].id);
-    }
+    setSelectedWordId(newWords[0]?.id);
 
     toast.success(
-      translate(locale, 'scan.summary', {
-        total: recording.totalWords,
-        wrong: recording.wrongCount,
-      }),
+      recording.wrongCount > 0
+        ? translate(locale, 'scan.summary', {
+            total: recording.totalWords,
+            wrong: recording.wrongCount,
+          })
+        : translate(locale, 'scan.summaryClean', {
+            total: recording.totalWords,
+          }),
     );
   };
 
@@ -226,21 +314,21 @@ export function PracticeIsland() {
         className="flex flex-col gap-5"
       >
         <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl p-1">
-          <TabsTrigger value="speak" className="gap-1.5 py-2.5">
-            <Mic className="size-4" aria-hidden="true" />
+          <TabsTrigger value="speak" className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm">
+            <Mic className="hidden size-4 shrink-0 sm:inline-block" aria-hidden="true" />
             <span>{translate(locale, 'patient.tab.speak')}</span>
             {activeQueueCount > 0 ? (
-              <Badge variant="secondary" className="tabular-nums">
+              <Badge variant="secondary" className="shrink-0 px-1.5 tabular-nums">
                 {activeQueueCount}
               </Badge>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="session" className="gap-1.5 py-2.5">
-            <PlayCircle className="size-4" aria-hidden="true" />
+          <TabsTrigger value="session" className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm">
+            <PlayCircle className="hidden size-4 shrink-0 sm:inline-block" aria-hidden="true" />
             <span>{translate(locale, 'patient.tab.session')}</span>
           </TabsTrigger>
-          <TabsTrigger value="progress" className="gap-1.5 py-2.5">
-            <BarChart3 className="size-4" aria-hidden="true" />
+          <TabsTrigger value="progress" className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm">
+            <BarChart3 className="hidden size-4 shrink-0 sm:inline-block" aria-hidden="true" />
             <span>{translate(locale, 'patient.tab.progress')}</span>
           </TabsTrigger>
         </TabsList>
@@ -248,8 +336,8 @@ export function PracticeIsland() {
         <TabsContent value="speak" className="mt-0">
           <SpeakFirstPanel
             locale={locale}
-            latestRecording={patientRecordings[0]}
-            patientWords={patientWords}
+            latestRecording={latestRecording}
+            scanWords={currentScanWords}
             onAnalyzeSpeech={handleAnalyzeSpeech}
             onSelectWord={handleSelectWord}
             onResetDemo={handleResetDemo}

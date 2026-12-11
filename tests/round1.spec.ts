@@ -18,7 +18,7 @@ for (const route of routes) {
   });
 }
 
-test('patient speaks freely, scans 5 wrong words, and completes recalibrated 1-word session', async ({
+test('patient compares desired sentence with spoken input, aligns skipped words, and opens 1-word session', async ({
   page,
 }) => {
   await page.goto('/practice');
@@ -26,27 +26,34 @@ test('patient speaks freely, scans 5 wrong words, and completes recalibrated 1-w
 
   // Switch to English UI for readable assertions
   await page.getByRole('button', { name: /English/i }).click();
-  await expect(
-    page.getByRole('button', { name: 'Free Speech', pressed: true }),
-  ).toBeVisible();
 
-  // Trigger scan on the prefilled 15-word free-speech sample (5 wrong words)
+  // Sentence Prompt is active by default; Free Speech shows Coming Soon
+  await expect(
+    page.getByRole('button', { name: 'Sentence Prompt', pressed: true }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: /Free Speech/i }).click();
+  await expect(page.getByText('Free Speech is coming soon')).toBeVisible();
+  await page.getByRole('button', { name: 'Switch to Sentence Prompt' }).click();
+
+  // Test DP word alignment with a skipped word ("গরম") + substitution ("হাত" -> "ভাত")
+  await page.getByLabel(/Spoken transcript/i).fill('আমি সকালে হাত খাই');
   await page.getByRole('button', { name: 'Scan Speech & Find Words' }).click();
   await expect(
     page
       .getByRole('tabpanel')
-      .getByText(/5 mispronounced words detected out of 15 spoken words/i),
+      .getByText(/2 mispronounced words detected out of 5 target words/i),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('tabpanel').getByText(/60% matched \(3\/5\)/i),
   ).toBeVisible();
 
-  // Enter dedicated 1-word session for the first detected word
+  // Enter dedicated 1-word session for a detected word and test recalibration
   await page.getByRole('button', { name: /Start Session/i }).first().click();
   await expect(page.getByText('Focused 1-Word Session')).toBeVisible();
 
-  // Click Struggling to verify live AI recalibration triggers
   await page.getByRole('button', { name: /Struggling/i }).click();
   await expect(page.getByText('AI Live Recalibration')).toBeVisible();
 
-  // Master the word and open Progress tab
   await page.getByRole('button', { name: /Pronounced word properly/i }).click();
   await expect(page.getByText('Word session complete')).toBeVisible();
 

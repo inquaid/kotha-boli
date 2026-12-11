@@ -1,7 +1,7 @@
 import { INITIAL_APP_STATE } from '@/data/speech-demo-data';
 import type { KothaBoliAppState } from '@/types/kotha-boli';
 
-const STORAGE_KEY = 'kotha-boli-app-state-v4';
+const STORAGE_KEY = 'kotha-boli-app-state-v5';
 
 export function loadAppState(): KothaBoliAppState {
   if (typeof window === 'undefined') return INITIAL_APP_STATE;

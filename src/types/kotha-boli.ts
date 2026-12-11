@@ -4,10 +4,13 @@ export type SpeechInputMode = 'free' | 'prompted';
 
 export type AttemptOutcome = 'comfortable' | 'struggling' | 'mastered';
 
+export type WordTokenStatus = 'matched' | 'substituted' | 'omitted' | 'extra';
+
 export interface WordScanToken {
   index: number;
   spoken: string;
   expected: string;
+  status: WordTokenStatus;
   isWrong: boolean;
   errorPattern?: string;
 }
@@ -27,6 +30,7 @@ export interface MispronouncedWordItem {
   recordingId: string;
   spokenWord: string;
   expectedWord: string;
+  mismatchType: 'substituted' | 'omitted';
   errorPattern: string;
   confidence: number;
   easySoundAnchor: string;
@@ -49,7 +53,9 @@ export interface SpeechRecordingSummary {
   spokenTranscript: string;
   intendedTranscript: string;
   totalWords: number;
+  matchedCount: number;
   wrongCount: number;
+  accuracyPct: number;
   easySounds: string[];
   tokens: WordScanToken[];
   createdAt: string;

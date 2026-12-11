@@ -1,0 +1,22 @@
+services:
+  asr:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - ASR_ENGINE=conformer
+      - TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  hf_cache:

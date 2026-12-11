@@ -14,3 +14,8 @@ blob-report/
 !.env.example
 .DS_Store
 Thumbs.db
+
+# Python ASR backend
+backend/.venv/
+backend/**/__pycache__/
+*.pyc

@@ -101,9 +101,11 @@ export function PracticeSessionView({
                 {selectedWord.expectedWord}
               </CardTitle>
               <span className="font-bengali rounded-md bg-cue-surface px-2.5 py-0.5 text-sm font-medium text-cue-foreground">
-                {translate(locale, 'session.youSaid', {
-                  spoken: selectedWord.spokenWord,
-                })}
+                {selectedWord.mismatchType === 'omitted'
+                  ? translate(locale, 'scan.omittedTag')
+                  : translate(locale, 'session.youSaid', {
+                      spoken: selectedWord.spokenWord,
+                    })}
               </span>
             </div>
           </div>

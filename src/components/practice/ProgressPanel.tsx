@@ -151,10 +151,14 @@ export function ProgressPanel({
                       : translate(locale, 'speak.mode.prompted')}
                   </Badge>
                   <span className="text-xs font-medium text-foreground tabular-nums">
-                    {translate(locale, 'scan.summary', {
-                      total: rec.totalWords,
-                      wrong: rec.wrongCount,
-                    })}
+                    {rec.wrongCount > 0
+                      ? translate(locale, 'scan.summary', {
+                          total: rec.totalWords,
+                          wrong: rec.wrongCount,
+                        })
+                      : translate(locale, 'scan.summaryClean', {
+                          total: rec.totalWords,
+                        })}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1">

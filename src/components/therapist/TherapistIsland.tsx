@@ -295,7 +295,9 @@ export function TherapistIsland() {
 
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-bengali rounded-md bg-cue-surface px-2 py-0.5 text-sm font-medium text-cue-foreground">
-                        {word.spokenWord}
+                        {word.mismatchType === 'omitted'
+                          ? translate(locale, 'scan.omittedTag')
+                          : word.spokenWord}
                       </span>
                       <ArrowRight
                         className="size-3.5 text-muted-foreground"
