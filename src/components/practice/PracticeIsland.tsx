@@ -1,330 +1,285 @@
-import * as React from 'react';
-import { Mic, RotateCcw, Smartphone } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BarChart3, Languages, Mic, PlayCircle } from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { Toaster, toast } from 'sonner';
-import { CLARITY_DRILLS, VOWEL_DRILL, WORD_DRILLS, simulateAcousticFeedback } from '@/data/drill-packs';
-import { INITIAL_DEMO_STATE } from '@/data/mock-patients';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Toaster } from '@/components/ui/sonner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PracticeSessionView } from '@/components/practice/PracticeSessionView';
+import { ProgressPanel } from '@/components/practice/ProgressPanel';
+import { SpeakFirstPanel } from '@/components/practice/SpeakFirstPanel';
+import {
+  analyzeUtterance,
+  INITIAL_APP_STATE,
+  recalibrateWordSession,
+} from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
-import { loadDemoState, resetDemoState, saveDemoState } from '@/lib/demo-store';
-import { cn } from '@/lib/utils';
+import {
+  loadAppState,
+  resetAppState,
+  saveAppState,
+} from '@/lib/demo-store';
 import type {
-  AttemptSimulation,
-  ClassCohort,
-  DemoState,
-  DialectId,
-  LadderLevel,
+  AttemptOutcome,
+  KothaBoliAppState,
   Locale,
-  PracticeStep,
-  SimulatedAcousticFeedback,
+  SpeechInputMode,
 } from '@/types/kotha-boli';
-import { PracticeCompleteView } from './PracticeCompleteView';
-import { PracticeSessionView, type DrillStage } from './PracticeSessionView';
-import { JoinStep, NoiseAndBaselineStep, SafetyStep, SetupStep } from './PracticeSetupSteps';
-
-const STEP_LABELS: { id: PracticeStep; bn: string; en: string }[] = [
-  { id: 'join', bn: '১. কোড', en: '1. Join' },
-  { id: 'setup', bn: '২. প্রস্তুতি', en: '2. Setup' },
-  { id: 'safety', bn: '৩. নিরাপত্তা', en: '3. Safety' },
-  { id: 'noise', bn: '৪. শব্দ', en: '4. Noise' },
-  { id: 'baseline', bn: '৫. বেসলাইন', en: '5. Day-1' },
-  { id: 'session', bn: '৬. অনুশীলন', en: '6. Practice' },
-  { id: 'complete', bn: '৭. সারসংক্ষেপ', en: '7. Summary' },
-];
 
 export function PracticeIsland() {
-  const [locale, setLocale] = React.useState<Locale>('bn');
-  const [step, setStep] = React.useState<PracticeStep>('join');
-  const [demoState, setDemoState] = React.useState<DemoState>(INITIAL_DEMO_STATE);
-  const [showSafeZone, setShowSafeZone] = React.useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [locale, setLocale] = useState<Locale>('bn');
+  const [appState, setAppState] =
+    useState<KothaBoliAppState>(INITIAL_APP_STATE);
+  const [activeTab, setActiveTab] = useState<string>('speak');
+  const [selectedWordId, setSelectedWordId] = useState<string | undefined>(
+    INITIAL_APP_STATE.words[0]?.id,
+  );
 
-  // Active drill & adaptive voice ladder state shared between the phone frame and Judge Companion
-  const [drillStage, setDrillStage] = React.useState<DrillStage>({ kind: 'word', index: 0 });
-  const [ladderLevel, setLadderLevel] = React.useState<LadderLevel>(3);
-  const [drillFeedback, setDrillFeedback] = React.useState<SimulatedAcousticFeedback | null>(null);
-
-  const activeCohort: ClassCohort =
-    demoState.cohorts.find((c) => c.code === demoState.activeCohortCode) ??
-    demoState.cohorts[0]!;
-
-  const [dialect, setDialect] = React.useState<DialectId>(activeCohort.dialect);
-
-  // Sync localStorage updates on mount and when returning from /therapist
-  React.useEffect(() => {
-    const sync = () => {
-      const loaded = loadDemoState();
-      setDemoState(loaded);
-      const cohort = loaded.cohorts.find((c) => c.code === loaded.activeCohortCode) ?? loaded.cohorts[0];
-      if (cohort) setDialect(cohort.dialect);
-    };
-    sync();
-    window.addEventListener('storage', sync);
-    window.addEventListener('focus', sync);
-    return () => {
-      window.removeEventListener('storage', sync);
-      window.removeEventListener('focus', sync);
-    };
+  useEffect(() => {
+    setHydrated(true);
+    const loaded = loadAppState();
+    setAppState(loaded);
+    const firstWord = loaded.words.find(
+      (w) => w.patientId === loaded.activePatientId,
+    );
+    setSelectedWordId(firstWord?.id);
   }, []);
 
-  const day1Approved =
-    demoState.patients.find((p) => p.id === 'p-rafiq')?.day1Approved ?? false;
+  const updateState = (next: KothaBoliAppState) => {
+    setAppState(next);
+    saveAppState(next);
+  };
 
-  function handleJoin(cohort: ClassCohort) {
-    const next: DemoState = { ...demoState, activeCohortCode: cohort.code };
-    setDemoState(next);
-    saveDemoState(next);
-    setDialect(cohort.dialect);
-    setStep('setup');
-  }
+  const activePatient =
+    appState.patients.find((p) => p.id === appState.activePatientId) ??
+    appState.patients[0]!;
 
-  function handleSelectCohortPreset(cohort: ClassCohort) {
-    const next: DemoState = { ...demoState, activeCohortCode: cohort.code };
-    setDemoState(next);
-    saveDemoState(next);
-    setDialect(cohort.dialect);
-  }
+  const patientRecordings = appState.recordings.filter(
+    (r) => r.patientId === activePatient.id,
+  );
+  const patientWords = appState.words.filter(
+    (w) => w.patientId === activePatient.id,
+  );
+  const activeQueueCount = patientWords.filter((w) => !w.mastered).length;
+  const selectedWord =
+    patientWords.find((w) => w.id === selectedWordId) ?? patientWords[0];
+  const nextUnmasteredWord = patientWords.find(
+    (w) => !w.mastered && w.id !== selectedWord?.id,
+  );
 
-  function handleSafetyAlert(reason: string) {
-    const updatedPatients = demoState.patients.map((p) =>
-      p.id === 'p-karim'
-        ? { ...p, swallowingFlag: true, swallowingReason: reason }
-        : p
-    );
-    const next: DemoState = {
-      ...demoState,
-      patients: updatedPatients,
-      lastSafetyAlertAt: new Date().toISOString(),
+  const handlePatientChange = (patientId: string) => {
+    const nextWords = appState.words.filter((w) => w.patientId === patientId);
+    const next: KothaBoliAppState = {
+      ...appState,
+      activePatientId: patientId,
     };
-    setDemoState(next);
-    saveDemoState(next);
-    toast.warning(
-      locale === 'bn'
-        ? 'নিরাপত্তা সতর্কবার্তা থেরাপিস্ট ড্যাশবোর্ডে পাঠানো হয়েছে'
-        : 'Swallowing safety alert synced to Therapist Dashboard'
+    updateState(next);
+    setSelectedWordId(nextWords[0]?.id);
+  };
+
+  const handleAnalyzeSpeech = (payload: {
+    mode: SpeechInputMode;
+    spokenText: string;
+    promptText?: string;
+  }) => {
+    const { recording, newWords } = analyzeUtterance({
+      patientId: activePatient.id,
+      mode: payload.mode,
+      spokenText: payload.spokenText,
+      promptText: payload.promptText,
+      learnedRules: appState.learnedRules,
+    });
+
+    const mergedWords = [...appState.words];
+    for (const candidate of newWords) {
+      const existingIdx = mergedWords.findIndex(
+        (w) =>
+          w.patientId === candidate.patientId &&
+          w.expectedWord === candidate.expectedWord &&
+          !w.mastered,
+      );
+      if (existingIdx >= 0) {
+        mergedWords[existingIdx] = {
+          ...candidate,
+          id: mergedWords[existingIdx]!.id,
+        };
+      } else {
+        mergedWords.unshift(candidate);
+      }
+    }
+
+    const updatedPatients = appState.patients.map((p) =>
+      p.id === activePatient.id
+        ? { ...p, totalSessions: p.totalSessions + 1 }
+        : p,
     );
-  }
 
-  function handleSimulateSpeech(sim: AttemptSimulation) {
-    let fb: SimulatedAcousticFeedback;
-    if (drillStage.kind === 'word') {
-      const item = WORD_DRILLS[drillStage.index]!;
-      fb = simulateAcousticFeedback(item.id, item.wordBn, dialect, sim);
-    } else if (drillStage.kind === 'clarity') {
-      const item = CLARITY_DRILLS[drillStage.index]!;
-      fb = simulateAcousticFeedback(item.id, item.sampleWordsBn[0], dialect, sim);
-    } else {
-      fb = simulateAcousticFeedback(VOWEL_DRILL.id, 'আ', dialect, sim);
-    }
-    setDrillFeedback(fb);
-    if (fb.recommendedLevel && drillStage.kind !== 'vowel') {
-      setLadderLevel(fb.recommendedLevel);
-    }
-  }
+    const nextState: KothaBoliAppState = {
+      ...appState,
+      patients: updatedPatients,
+      recordings: [recording, ...appState.recordings],
+      words: mergedWords,
+    };
+    updateState(nextState);
 
-  function handleReset() {
-    const fresh = resetDemoState();
-    setDemoState(fresh);
-    setDialect(fresh.cohorts[0]!.dialect);
-    setStep('join');
-    setDrillStage({ kind: 'word', index: 0 });
-    setLadderLevel(3);
-    setDrillFeedback(null);
-    toast.success(locale === 'bn' ? 'ডেমো রিসেট করা হয়েছে' : 'Demo reset');
-  }
+    if (newWords[0]) {
+      setSelectedWordId(newWords[0].id);
+    }
+
+    toast.success(
+      translate(locale, 'scan.summary', {
+        total: recording.totalWords,
+        wrong: recording.wrongCount,
+      }),
+    );
+  };
+
+  const handleSelectWord = (wordId: string) => {
+    setSelectedWordId(wordId);
+    setActiveTab('session');
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleRecordAttempt = (outcome: AttemptOutcome) => {
+    if (!selectedWord) return;
+    const updatedWord = recalibrateWordSession(selectedWord, outcome);
+    const nextState: KothaBoliAppState = {
+      ...appState,
+      patients: appState.patients.map((p) =>
+        p.id === activePatient.id
+          ? { ...p, totalAttempts: p.totalAttempts + 1 }
+          : p,
+      ),
+      words: appState.words.map((w) =>
+        w.id === updatedWord.id ? updatedWord : w,
+      ),
+    };
+    updateState(nextState);
+  };
+
+  const handleResetDemo = () => {
+    const fresh = resetAppState();
+    setAppState(fresh);
+    const firstWord = fresh.words.find(
+      (w) => w.patientId === fresh.activePatientId,
+    );
+    setSelectedWordId(firstWord?.id);
+    setActiveTab('speak');
+  };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-      <Toaster position="bottom-center" />
+    <section
+      data-hydrated={hydrated ? 'true' : 'false'}
+      className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8"
+    >
+      <Toaster position="bottom-right" />
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,400px)_1fr]">
-        {/* Mobile Patient & Caregiver Viewport */}
-        <section
-          aria-label={translate(locale, 'practice.frame.title')}
-          className="mx-auto w-full max-w-[400px] rounded-3xl border border-border bg-card p-4 sm:p-5"
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Badge variant="secondary" className="text-xs">
+            {translate(locale, 'app.patientBadge')}
+          </Badge>
+          <Select
+            value={activePatient.id}
+            onValueChange={handlePatientChange}
+          >
+            <SelectTrigger
+              aria-label={translate(locale, 'patient.switchLabel')}
+              className="font-bengali min-w-44"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {appState.patients.map((p) => (
+                <SelectItem key={p.id} value={p.id} className="font-bengali">
+                  {locale === 'bn' ? p.nameBn : p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => setLocale((prev) => (prev === 'bn' ? 'en' : 'bn'))}
         >
-          <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
-            <div className="flex items-center gap-2 min-w-0">
-              <Smartphone className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              <span className="truncate text-xs font-semibold text-foreground tabular-nums">
-                {activeCohort.code} · {locale === 'bn' ? activeCohort.nameBn : activeCohort.name}
-              </span>
-            </div>
-            <div className="flex items-center gap-1 rounded-lg bg-muted p-0.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setLocale('bn')}
-                className={cn(
-                  'min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors',
-                  locale === 'bn' ? 'bg-card text-foreground' : 'text-muted-foreground'
-                )}
-              >
-                বাংলা
-              </button>
-              <button
-                type="button"
-                onClick={() => setLocale('en')}
-                className={cn(
-                  'min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors',
-                  locale === 'en' ? 'bg-card text-foreground' : 'text-muted-foreground'
-                )}
-              >
-                EN
-              </button>
-            </div>
-          </div>
-
-          {step === 'join' ? (
-            <JoinStep
-              locale={locale}
-              cohorts={demoState.cohorts}
-              activeCode={activeCohort.code}
-              onSelectPreset={handleSelectCohortPreset}
-              onJoin={handleJoin}
-            />
-          ) : null}
-
-          {step === 'setup' ? (
-            <SetupStep
-              locale={locale}
-              dialect={dialect}
-              onDialectChange={setDialect}
-              onNext={() => setStep('safety')}
-            />
-          ) : null}
-
-          {step === 'safety' ? (
-            <SafetyStep
-              locale={locale}
-              onPass={() => setStep('noise')}
-              onTriggerSafetyAlert={handleSafetyAlert}
-            />
-          ) : null}
-
-          {step === 'noise' || step === 'baseline' ? (
-            <NoiseAndBaselineStep
-              locale={locale}
-              step={step}
-              day1Approved={day1Approved}
-              onContinueFromNoise={() => setStep('baseline')}
-              onStartSession={() => setStep('session')}
-            />
-          ) : null}
-
-          {step === 'session' ? (
-            <PracticeSessionView
-              locale={locale}
-              stage={drillStage}
-              ladderLevel={ladderLevel}
-              feedback={drillFeedback}
-              pauseWindowSec={activeCohort.pauseWindowSec}
-              showSafeZone={showSafeZone}
-              onLadderLevelChange={setLadderLevel}
-              onStageChange={(nextStage) => {
-                setDrillStage(nextStage);
-                setLadderLevel(3);
-                setDrillFeedback(null);
-              }}
-              onFinish={() => setStep('complete')}
-            />
-          ) : null}
-
-          {step === 'complete' ? (
-            <PracticeCompleteView locale={locale} onRestart={() => setStep('join')} />
-          ) : null}
-        </section>
-
-        {/* Judge Walkthrough Companion */}
-        <aside className="rounded-2xl border border-border bg-card p-5 flex flex-col gap-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h1 className="text-lg font-bold text-foreground">
-                {translate(locale, 'practice.frame.title')}
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                {translate(locale, 'practice.frame.companionSub')}
-              </p>
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={handleReset}>
-              <RotateCcw data-icon="inline-start" aria-hidden="true" />
-              {translate(locale, 'common.resetDemo')}
-            </Button>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <p className="text-xs font-semibold text-muted-foreground">
-              {translate(locale, 'practice.frame.jumpLabel')}
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {STEP_LABELS.map((item) => {
-                const isActive = step === item.id;
-                return (
-                  <Button
-                    key={item.id}
-                    type="button"
-                    size="default"
-                    aria-current={isActive ? 'step' : undefined}
-                    variant={isActive ? 'default' : 'outline'}
-                    className={cn(
-                      'min-h-10 justify-start px-3 text-xs sm:text-sm',
-                      isActive ? 'font-semibold' : 'font-medium text-foreground'
-                    )}
-                    onClick={() => setStep(item.id)}
-                  >
-                    {locale === 'bn' ? item.bn : item.en}
-                  </Button>
-                );
-              })}
-            </div>
-          </div>
-
-          {step === 'session' ? (
-            <div className="rounded-xl border border-primary/25 bg-secondary/45 p-4 flex flex-col gap-3">
-              <p className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Mic className="size-3.5 text-primary" aria-hidden="true" />
-                <span>{translate(locale, 'practice.session.simTitle')}</span>
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('clear')}>
-                  {translate(locale, 'practice.session.simClear')}
-                </Button>
-                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('weak-airflow')}>
-                  {translate(locale, 'practice.session.simWeakAirflow')}
-                </Button>
-                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('dropped-ending')}>
-                  {translate(locale, 'practice.session.simDroppedEnding')}
-                </Button>
-                <Button type="button" variant="outline" size="sm" className="h-auto min-h-10 bg-card px-2.5 py-2 text-xs leading-snug whitespace-normal" onClick={() => handleSimulateSpeech('dialect')}>
-                  {translate(locale, 'practice.session.simDialect')}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-background p-3.5">
-            <label htmlFor="safe-zone-toggle" className="cursor-pointer text-sm font-medium text-foreground">
-              {translate(locale, 'practice.frame.safeZoneToggle')}
-            </label>
-            <Switch
-              id="safe-zone-toggle"
-              checked={showSafeZone}
-              onCheckedChange={setShowSafeZone}
-            />
-          </div>
-
-          <div className="rounded-xl border border-border bg-background p-4 flex flex-col gap-2 text-sm text-muted-foreground">
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary">{translate(locale, 'practice.frame.syncTitle')}</Badge>
-            </div>
-            <p className="leading-relaxed">
-              {translate(locale, 'practice.frame.syncBody')}{' '}
-              <a href="/therapist" className="font-semibold text-primary underline">
-                /therapist
-              </a>
-            </p>
-          </div>
-        </aside>
+          <Languages data-icon="inline-start" aria-hidden="true" />
+          <span>{translate(locale, 'lang.toggle')}</span>
+        </Button>
       </div>
-    </div>
+
+      <Tabs
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="flex flex-col gap-5"
+      >
+        <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl p-1">
+          <TabsTrigger value="speak" className="gap-1.5 py-2.5">
+            <Mic className="size-4" aria-hidden="true" />
+            <span>{translate(locale, 'patient.tab.speak')}</span>
+            {activeQueueCount > 0 ? (
+              <Badge variant="secondary" className="tabular-nums">
+                {activeQueueCount}
+              </Badge>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="session" className="gap-1.5 py-2.5">
+            <PlayCircle className="size-4" aria-hidden="true" />
+            <span>{translate(locale, 'patient.tab.session')}</span>
+          </TabsTrigger>
+          <TabsTrigger value="progress" className="gap-1.5 py-2.5">
+            <BarChart3 className="size-4" aria-hidden="true" />
+            <span>{translate(locale, 'patient.tab.progress')}</span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="speak" className="mt-0">
+          <SpeakFirstPanel
+            locale={locale}
+            latestRecording={patientRecordings[0]}
+            patientWords={patientWords}
+            onAnalyzeSpeech={handleAnalyzeSpeech}
+            onSelectWord={handleSelectWord}
+            onResetDemo={handleResetDemo}
+          />
+        </TabsContent>
+
+        <TabsContent value="session" className="mt-0">
+          <PracticeSessionView
+            locale={locale}
+            selectedWord={selectedWord}
+            hasAnotherWord={Boolean(nextUnmasteredWord)}
+            onRecordAttempt={handleRecordAttempt}
+            onSwitchToNextWord={() => {
+              if (nextUnmasteredWord) {
+                setSelectedWordId(nextUnmasteredWord.id);
+              }
+            }}
+            onGoToSpeak={() => setActiveTab('speak')}
+          />
+        </TabsContent>
+
+        <TabsContent value="progress" className="mt-0">
+          <ProgressPanel
+            locale={locale}
+            patient={activePatient}
+            words={patientWords}
+            recordings={patientRecordings}
+          />
+        </TabsContent>
+      </Tabs>
+    </section>
   );
 }

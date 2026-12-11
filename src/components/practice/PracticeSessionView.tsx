@@ -1,362 +1,261 @@
-import * as React from 'react';
-import { ArrowRight, Lightbulb, Sparkles, Timer } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  ListChecks,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CLARITY_DRILLS, VOWEL_DRILL, WORD_DRILLS } from '@/data/drill-packs';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { AudioCueButton } from '@/components/practice/AudioCueButton';
 import { translate } from '@/i18n';
-import { cn } from '@/lib/utils';
 import type {
-  HintLevel,
-  LadderLevel,
+  AttemptOutcome,
   Locale,
-  PronunciationLadderStep,
-  SimulatedAcousticFeedback,
+  MispronouncedWordItem,
 } from '@/types/kotha-boli';
-import { AudioCueButton } from './AudioCueButton';
-import { WordPictogram } from './WordPictogram';
-
-export type DrillStage =
-  | { kind: 'word'; index: number }
-  | { kind: 'clarity'; index: number }
-  | { kind: 'vowel' };
 
 interface PracticeSessionViewProps {
   locale: Locale;
-  stage: DrillStage;
-  ladderLevel: LadderLevel;
-  feedback: SimulatedAcousticFeedback | null;
-  pauseWindowSec: 8 | 10;
-  showSafeZone: boolean;
-  onLadderLevelChange: (level: LadderLevel) => void;
-  onStageChange: (stage: DrillStage) => void;
-  onFinish: () => void;
+  selectedWord?: MispronouncedWordItem;
+  hasAnotherWord: boolean;
+  onRecordAttempt: (outcome: AttemptOutcome) => void;
+  onSwitchToNextWord: () => void;
+  onGoToSpeak: () => void;
 }
-
-const TOTAL_STAGE_COUNT = 2 + 2 + 1;
 
 export function PracticeSessionView({
   locale,
-  stage,
-  ladderLevel,
-  feedback,
-  pauseWindowSec,
-  showSafeZone,
-  onLadderLevelChange,
-  onStageChange,
-  onFinish,
+  selectedWord,
+  hasAnotherWord,
+  onRecordAttempt,
+  onSwitchToNextWord,
+  onGoToSpeak,
 }: PracticeSessionViewProps) {
-  const [hintLevel, setHintLevel] = React.useState<HintLevel>(0);
-  const [secondsLeft, setSecondsLeft] = React.useState<number>(pauseWindowSec);
-  const [sessionRemainingSec, setSessionRemainingSec] = React.useState<number>(15 * 60);
-
-  // Reset per-item timer and clue state whenever drill stage changes
-  React.useEffect(() => {
-    setHintLevel(0);
-    setSecondsLeft(pauseWindowSec);
-  }, [stage, pauseWindowSec]);
-
-  // Active 8-10s speech onset countdown + 15-min fatigue cap timer
-  React.useEffect(() => {
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
-      setSessionRemainingSec((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
-  const currentStageNumber =
-    stage.kind === 'word'
-      ? stage.index + 1
-      : stage.kind === 'clarity'
-        ? 3 + stage.index
-        : TOTAL_STAGE_COUNT;
-
-  const sessionMin = String(Math.floor(sessionRemainingSec / 60)).padStart(2, '0');
-  const sessionSec = String(sessionRemainingSec % 60).padStart(2, '0');
-
-  function handleAdvance() {
-    if (stage.kind === 'word') {
-      if (stage.index < 1) {
-        onStageChange({ kind: 'word', index: stage.index + 1 });
-      } else {
-        onStageChange({ kind: 'clarity', index: 0 });
-      }
-      return;
-    }
-    if (stage.kind === 'clarity') {
-      if (stage.index < 1) {
-        onStageChange({ kind: 'clarity', index: stage.index + 1 });
-      } else {
-        onStageChange({ kind: 'vowel' });
-      }
-      return;
-    }
-    onFinish();
+  if (!selectedWord) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>{translate(locale, 'session.emptyTitle')}</CardTitle>
+          <CardDescription>{translate(locale, 'session.emptyDesc')}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button type="button" onClick={onGoToSpeak}>
+            <ListChecks data-icon="inline-start" aria-hidden="true" />
+            <span>{translate(locale, 'session.goToSpeakBtn')}</span>
+          </Button>
+        </CardContent>
+      </Card>
+    );
   }
 
-  const wordItem = stage.kind === 'word' ? WORD_DRILLS[stage.index]! : null;
-  const clarityItem = stage.kind === 'clarity' ? CLARITY_DRILLS[stage.index]! : null;
-
-  const ladderSteps: PronunciationLadderStep[] | null =
-    wordItem?.ladder ?? clarityItem?.ladder ?? null;
-  const activeRung = ladderSteps?.find((s) => s.level === ladderLevel) ?? ladderSteps?.[2] ?? null;
-
-  function handleHintOrStepDown() {
-    if (hintLevel < 2) {
-      setHintLevel((prev) => (prev + 1) as HintLevel);
-      return;
-    }
-    setHintLevel(3);
-    onLadderLevelChange(1);
-  }
+  const totalSteps = selectedWord.practices.length;
+  const clampedStepIdx = Math.min(
+    selectedWord.currentStepIndex,
+    Math.max(0, totalSteps - 1),
+  );
+  const currentStep = selectedWord.practices[clampedStepIdx];
+  const progressPercent = Math.min(
+    100,
+    Math.round(
+      ((selectedWord.mastered ? totalSteps : selectedWord.repsCompleted) /
+        Math.max(1, totalSteps)) *
+        100,
+    ),
+  );
+  const recalibrationNote =
+    locale === 'bn'
+      ? selectedWord.lastRecalibrationBn
+      : selectedWord.lastRecalibrationEn;
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
-        <Badge variant="secondary">
-          {stage.kind === 'word'
-            ? translate(locale, 'practice.session.blockWord')
-            : translate(locale, 'practice.session.blockClarity')}
-        </Badge>
-        <span className="inline-flex items-center gap-1 tabular-nums text-foreground">
-          <Timer className="size-3.5 text-primary" aria-hidden="true" />
-          {sessionMin}:{sessionSec} · {currentStageNumber}/{TOTAL_STAGE_COUNT}
-        </span>
-      </div>
-
-      {/* Center-60% motor & visual-neglect safe corridor */}
-      <div
-        className={cn(
-          'relative rounded-2xl border transition-colors',
-          showSafeZone
-            ? 'border-dashed border-primary/60 bg-secondary/40 px-5 py-3'
-            : 'border-border bg-background px-5 py-3'
-        )}
-      >
-        {showSafeZone ? (
-          <span className="mb-2 block text-center text-xs font-medium text-primary">
-            {locale === 'bn'
-              ? 'দৃষ্টি ও হাতের সুবিধার জন্য মাঝের ৬০% নিরাপদ এলাকা'
-              : 'Center-60% neglect-safe & one-handed reach zone'}
-          </span>
-        ) : null}
-
-        <div className="mx-auto flex max-w-[260px] flex-col items-center gap-2 text-center">
-          {wordItem ? (
-            <>
-              <WordPictogram
-                iconId={wordItem.iconId}
-                label={`${wordItem.wordBn} (${wordItem.wordEn})`}
-              />
-              <div className="flex flex-col items-center gap-0.5">
-                <h2 className="font-bengali text-3xl font-bold text-foreground">
-                  {activeRung ? activeRung.syllableBn : wordItem.wordBn}
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  {ladderLevel < 3 ? (
-                    <>
-                      {locale === 'bn' ? 'মূল শব্দ:' : 'Target:'}{' '}
-                      <span className="font-bengali font-semibold text-foreground">{wordItem.wordBn}</span>
-                    </>
-                  ) : locale === 'bn' ? (
-                    <>
-                      স্বীকৃত:{' '}
-                      <span className="font-bengali font-medium text-foreground">
-                        {wordItem.acceptedSynonyms.join(' / ')}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      {wordItem.wordEn} · Accepted:{' '}
-                      <span className="font-bengali font-medium text-foreground">
-                        {wordItem.acceptedSynonyms.join(' / ')}
-                      </span>
-                    </>
-                  )}
-                </p>
-              </div>
-            </>
-          ) : null}
-
-          {clarityItem ? (
-            <>
-              <div className="flex items-center justify-center gap-4 rounded-2xl bg-secondary px-5 py-3">
-                <span className="font-bengali text-3xl font-bold text-primary">
-                  {clarityItem.pairBn[0]}
-                </span>
-                <span className="text-sm font-semibold text-muted-foreground">vs</span>
-                <span className="font-bengali text-3xl font-bold text-primary">
-                  {clarityItem.pairBn[1]}
-                </span>
-              </div>
-              <div className="flex flex-col gap-0.5">
-                <h2 className="font-bengali text-2xl font-bold text-foreground">
-                  {activeRung ? activeRung.syllableBn : clarityItem.sampleWordsBn.join(' · ')}
-                </h2>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {locale === 'bn' ? clarityItem.dialectNoteBn : clarityItem.dialectNoteEn}
-                </p>
-              </div>
-            </>
-          ) : null}
-
-          {stage.kind === 'vowel' ? (
-            <>
-              <div className="flex size-24 items-center justify-center rounded-full border-4 border-primary/30 bg-secondary">
-                <span className="font-bengali text-4xl font-bold text-primary">
-                  {VOWEL_DRILL.vowelBn}
-                </span>
-              </div>
-              <h2 className="font-bengali text-xl font-bold leading-snug text-foreground">
-                {locale === 'bn' ? VOWEL_DRILL.instructionBn : VOWEL_DRILL.instructionEn}
-              </h2>
-            </>
-          ) : null}
-
-          {/* Compact 3-Rung Static Voice Ladder (replaces "dhire bolun") */}
-          {ladderSteps && activeRung ? (
-            <div className="w-full flex flex-col gap-2">
-              <div
-                role="group"
-                aria-label={translate(locale, 'practice.session.ladderTitle')}
-                className="grid w-full grid-cols-3 gap-1.5"
-              >
-                {ladderSteps.map((stepItem) => {
-                  const isCurrent = stepItem.level === ladderLevel;
-                  return (
-                    <button
-                      key={stepItem.level}
-                      type="button"
-                      aria-pressed={isCurrent}
-                      onClick={() => onLadderLevelChange(stepItem.level)}
-                      className={cn(
-                        'btn-tactile flex min-h-11 flex-col items-center justify-center rounded-xl border px-1.5 py-1 text-center transition-colors',
-                        isCurrent
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border bg-card text-foreground hover:bg-muted'
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          'text-xs font-semibold leading-tight',
-                          isCurrent ? 'opacity-90' : 'text-muted-foreground'
-                        )}
-                      >
-                        {locale === 'bn' ? stepItem.badgeBn : stepItem.badgeEn}
-                      </span>
-                      <span className="font-bengali text-xs font-bold leading-tight truncate max-w-full">
-                        {stepItem.syllableBn}
-                      </span>
-                    </button>
-                  );
+    <div className="flex flex-col gap-5">
+      <Card>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">
+                {translate(locale, 'session.focusLabel')}
+              </Badge>
+              <Badge className="font-bengali bg-positive-surface text-positive-foreground">
+                {translate(locale, 'session.easyAnchorChip', {
+                  sound: selectedWord.easySoundAnchor,
                 })}
-              </div>
-
-              <div
-                role="status"
-                aria-live="polite"
-                className="w-full rounded-xl border border-cue/30 bg-cue-surface px-3 py-2 text-left font-bengali text-xs leading-snug text-cue-foreground"
-              >
-                {locale === 'bn' ? activeRung.cueBn : activeRung.cueEn}
-              </div>
-
-              {ladderLevel < 3 ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => onLadderLevelChange((ladderLevel + 1) as LadderLevel)}
-                  className="btn-tactile h-10 w-full font-bengali text-xs font-semibold"
-                >
-                  <span>{translate(locale, 'practice.session.ladderComfort')}</span>
-                  <ArrowRight data-icon="inline-end" aria-hidden="true" />
-                </Button>
+              </Badge>
+              {selectedWord.therapistAdjusted ? (
+                <Badge variant="secondary">
+                  <Sparkles aria-hidden="true" />
+                  <span>{translate(locale, 'scan.therapistNoteTag')}</span>
+                </Badge>
               ) : null}
             </div>
-          ) : null}
-
-          <div
-            role="status"
-            aria-live="polite"
-            className="w-full rounded-xl bg-muted px-3 py-1.5 text-xs font-medium text-foreground tabular-nums"
-          >
-            {translate(locale, 'practice.session.waitPrompt', { sec: secondsLeft })}
-          </div>
-
-          <div className="flex w-full flex-col gap-2">
-            <AudioCueButton
-              src={activeRung?.audioSrc ?? wordItem?.audioSrc ?? clarityItem?.audioSrc ?? VOWEL_DRILL.audioSrc}
-              label={
-                activeRung
-                  ? translate(locale, 'practice.session.hearWord')
-                  : translate(locale, 'common.playAudio')
-              }
-              playingLabel={translate(locale, 'common.playingAudio')}
-              className="btn-tactile h-11 w-full font-bengali text-base font-semibold"
-            />
-
-            {wordItem ? (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={handleHintOrStepDown}
-                className="btn-tactile h-11 w-full font-bengali text-sm font-semibold"
-              >
-                <Lightbulb data-icon="inline-start" aria-hidden="true" />
-                {hintLevel === 0
-                  ? translate(locale, 'practice.session.nextHint')
-                  : `${translate(locale, 'practice.session.hintStep', { step: hintLevel })}`}
-              </Button>
-            ) : null}
-          </div>
-
-          {wordItem && hintLevel > 0 && hintLevel < 3 ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="w-full rounded-xl border border-border bg-card px-3.5 py-2 text-left font-bengali text-xs leading-relaxed text-foreground"
-            >
-              {(locale === 'bn' ? wordItem.hintsBn : wordItem.hintsEn)[hintLevel - 1]}
+            <div className="flex flex-wrap items-baseline gap-3 pt-1">
+              <CardTitle className="font-bengali text-3xl font-bold tracking-tight sm:text-4xl">
+                {selectedWord.expectedWord}
+              </CardTitle>
+              <span className="font-bengali rounded-md bg-cue-surface px-2.5 py-0.5 text-sm font-medium text-cue-foreground">
+                {translate(locale, 'session.youSaid', {
+                  spoken: selectedWord.spokenWord,
+                })}
+              </span>
             </div>
-          ) : null}
+          </div>
 
-          {feedback ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className={cn(
-                'w-full rounded-xl border px-3.5 py-2.5 text-left flex flex-col gap-1',
-                feedback.recommendedLevel && feedback.recommendedLevel < 3
-                  ? 'border-cue/35 bg-cue-surface'
-                  : 'border-positive/30 bg-positive-surface'
-              )}
-            >
+          <AudioCueButton
+            speechText={selectedWord.expectedWord}
+            label={translate(locale, 'session.listenCue')}
+            stopLabel={translate(locale, 'session.stopCue')}
+            size="lg"
+          />
+        </CardHeader>
+
+        <CardContent className="flex flex-col gap-5">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground tabular-nums">
+              <span>
+                {translate(locale, 'session.stepProgress', {
+                  current: clampedStepIdx + 1,
+                  total: totalSteps,
+                })}
+              </span>
+              <span>{progressPercent}%</span>
+            </div>
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
               <div
-                className={cn(
-                  'flex items-center gap-1.5 text-xs font-semibold font-bengali',
-                  feedback.recommendedLevel && feedback.recommendedLevel < 3
-                    ? 'text-cue-foreground'
-                    : 'text-positive-foreground'
-                )}
-              >
-                <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
-                <span>{locale === 'bn' ? feedback.praiseBn : feedback.praiseEn}</span>
+                className="h-full rounded-full bg-primary transition-all duration-300"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          </div>
+
+          {recalibrationNote ? (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 rounded-xl border border-cue/35 bg-cue-surface/75 px-3.5 py-2.5 text-sm text-cue-foreground"
+            >
+              <RefreshCw className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-semibold">
+                  {translate(locale, 'session.recalibratedBanner')}
+                </span>
+                <span className="font-bengali">{recalibrationNote}</span>
               </div>
-              <p className="text-xs text-foreground/80 tabular-nums">
-                Onset {(feedback.onsetLatencyMs / 1000).toFixed(1)}s · CPP {feedback.cppDb} dB
-                {feedback.votMs !== null ? ` · VOT ${feedback.votMs} ms` : ''}
-              </p>
-              <p className="text-xs text-muted-foreground">{feedback.trackNote}</p>
             </div>
           ) : null}
-        </div>
-      </div>
 
-      <Button type="button" onClick={handleAdvance} className="btn-tactile h-11 w-full text-base font-semibold">
-        {stage.kind === 'vowel'
-          ? translate(locale, 'practice.session.finish')
-          : translate(locale, 'practice.session.nextItem')}
-      </Button>
+          {selectedWord.mastered ? (
+            <div className="flex flex-col gap-4 rounded-xl border border-positive/35 bg-positive-surface/40 p-5">
+              <div className="flex items-start gap-3">
+                <CheckCircle2
+                  className="mt-0.5 size-6 shrink-0 text-positive-foreground"
+                  aria-hidden="true"
+                />
+                <div className="flex flex-col gap-1">
+                  <h3 className="text-lg font-semibold text-foreground">
+                    {translate(locale, 'session.allDoneTitle')}
+                  </h3>
+                  <p className="text-sm text-muted-foreground">
+                    {translate(locale, 'session.allDoneDesc')}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2.5">
+                {hasAnotherWord ? (
+                  <Button type="button" onClick={onSwitchToNextWord}>
+                    <span>{translate(locale, 'session.nextWordBtn')}</span>
+                    <ArrowRight data-icon="inline-end" aria-hidden="true" />
+                  </Button>
+                ) : null}
+                <Button type="button" variant="outline" onClick={onGoToSpeak}>
+                  <span>{translate(locale, 'session.newSpeechBtn')}</span>
+                </Button>
+              </div>
+            </div>
+          ) : currentStep ? (
+            <div className="flex flex-col gap-5 rounded-xl border border-border bg-muted/25 p-5">
+              <div className="flex flex-col items-center gap-3 text-center">
+                <span className="font-bengali text-5xl font-bold tracking-tight text-foreground sm:text-6xl">
+                  {currentStep.syllable}
+                </span>
+                <p className="font-bengali max-w-md text-sm text-muted-foreground">
+                  {locale === 'bn' ? currentStep.cueBn : currentStep.cueEn}
+                </p>
+                <AudioCueButton
+                  src={currentStep.audioSrc}
+                  speechText={currentStep.syllable}
+                  label={translate(locale, 'session.listenCue')}
+                  stopLabel={translate(locale, 'session.stopCue')}
+                  variant="secondary"
+                  size="default"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <Button
+                  type="button"
+                  size="lg"
+                  onClick={() => onRecordAttempt('comfortable')}
+                  className="btn-tactile h-12"
+                >
+                  <span>{translate(locale, 'session.outcome.comfortable')}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  onClick={() => onRecordAttempt('struggling')}
+                  className="h-12 border-cue/45 text-foreground hover:bg-cue-surface/70"
+                >
+                  <span>{translate(locale, 'session.outcome.struggling')}</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="secondary"
+                  onClick={() => onRecordAttempt('mastered')}
+                  className="h-12"
+                >
+                  <CheckCircle2 data-icon="inline-start" aria-hidden="true" />
+                  <span>{translate(locale, 'session.outcome.mastered')}</span>
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap gap-2">
+            {selectedWord.practices.map((step, idx) => {
+              const isCurrent = !selectedWord.mastered && idx === clampedStepIdx;
+              const chipTone =
+                step.status === 'passed'
+                  ? 'border-positive/35 bg-positive-surface/70 text-positive-foreground'
+                  : isCurrent
+                    ? 'border-primary bg-primary text-primary-foreground font-semibold'
+                    : step.status === 'recalibrated'
+                      ? 'border-cue/45 bg-cue-surface text-cue-foreground font-medium'
+                      : 'border-border bg-card text-muted-foreground';
+
+              return (
+                <div
+                  key={step.id}
+                  className={`font-bengali flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm transition-colors ${chipTone}`}
+                >
+                  <span className="text-[11px] opacity-75 tabular-nums">
+                    {idx + 1}.
+                  </span>
+                  <span>{step.syllable}</span>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 ---
-import '../styles/global.css';
+import '@/styles/global.css';
 
 interface Props {
   title: string;
@@ -8,98 +8,71 @@ interface Props {
   canonicalPath?: string;
 }
 
-const {
-  title,
-  description,
-  lang = 'en',
-  canonicalPath = Astro.url.pathname,
-} = Astro.props;
-
-const siteOrigin = Astro.site?.toString().replace(/\/$/, '') ?? 'https://kothaboli.navojatralabs.com';
-const canonicalURL = `${siteOrigin}${canonicalPath === '/' ? '/' : canonicalPath.replace(/\/$/, '')}`;
+const { title, description, lang = 'bn', canonicalPath = '/' } = Astro.props;
+const siteOrigin = 'https://kothaboli.navojatralabs.com';
+const canonicalUrl = `${siteOrigin}${canonicalPath}`;
 const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
 
-const jsonLd = {
+const schemaGraph = {
   '@context': 'https://schema.org',
-  '@type': 'MedicalWebPage',
-  name: title,
+  '@type': 'WebApplication',
+  name: 'Kotha Boli',
+  alternateName: 'কথা বলি',
+  url: siteOrigin,
+  applicationCategory: 'EducationalApplication',
+  inLanguage: ['bn', 'en'],
   description,
-  url: canonicalURL,
-  inLanguage: ['bn-BD', 'en'],
-  about: {
-    '@type': 'MedicalCondition',
-    name: 'Post-stroke aphasia and dysarthria speech rehabilitation',
-  },
-  mainEntity: {
-    '@type': 'WebApplication',
-    name: 'Kotha Boli',
-    applicationCategory: 'HealthApplication',
-    operatingSystem: 'Any (Mobile Web / PWA)',
-    description:
-      'Non-diagnostic Bangla home speech practice platform for stroke survivors, family caregivers, and speech-language therapists.',
-  },
 };
 ---
 
 <!doctype html>
 <html lang={lang}>
   <head>
-    <meta charset="utf-8" />
+    <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="robots" content="index, follow" />
-    <meta name="theme-color" content="#0B5D57" />
-
-    <link rel="canonical" href={canonicalURL} />
-    <link rel="sitemap" href="/sitemap-index.xml" />
-    <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-
+    <link rel="canonical" href={canonicalUrl} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl} />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content={canonicalURL} />
-    <meta property="og:site_name" content="Kotha Boli" />
-    <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content={title} />
-    <meta name="twitter:description" content={description} />
-
+    <meta name="theme-color" content="#0B5D57" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon-192.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Figtree:wght@500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Figtree:wght@600;700;800&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-
-    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <script
+      is:inline
+      type="application/ld+json"
+      set:html={JSON.stringify(schemaGraph)}
+    />
   </head>
-  <body class="min-h-screen flex flex-col bg-background text-foreground">
+  <body class="min-h-screen flex flex-col bg-background text-foreground antialiased">
     <a
       href="#main-content"
-      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
     >
-      Skip to main content
+      Skip to content
     </a>
 
     <header class="sticky top-0 z-40 border-b border-border/80 bg-card/95 backdrop-blur-xs">
-      <div class="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
+      <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
         <a
           href="/"
-          class="flex shrink-0 items-center gap-2 whitespace-nowrap text-foreground hover:text-primary transition-colors"
+          class="flex shrink-0 items-center gap-2 text-foreground transition-opacity hover:opacity-85"
         >
-          <img
-            src="/favicon.svg"
-            alt=""
-            width="28"
-            height="28"
-            class="size-7 shrink-0 rounded-lg"
-            aria-hidden="true"
-          />
-          <span class="font-display font-bold tracking-tight text-sm sm:text-base" translate="no">
+          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+            ক
+          </span>
+          <span class="font-display text-base font-bold tracking-tight whitespace-nowrap sm:text-lg">
             Kotha Boli
           </span>
-          <span class="hidden sm:inline font-bengali text-sm font-medium text-muted-foreground">
+          <span class="font-bengali hidden text-xs font-medium text-muted-foreground sm:inline">
             কথা বলি
           </span>
         </a>
@@ -109,10 +82,10 @@ const jsonLd = {
             href="/"
             aria-current={currentPath === '/' ? 'page' : undefined}
             class:list={[
-              'inline-flex min-h-10 sm:min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+              'rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-sm',
               currentPath === '/'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-foreground hover:bg-muted',
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
             ]}
           >
             Overview
@@ -121,22 +94,22 @@ const jsonLd = {
             href="/practice"
             aria-current={currentPath === '/practice' ? 'page' : undefined}
             class:list={[
-              'inline-flex min-h-10 sm:min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+              'rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-sm',
               currentPath === '/practice'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-foreground hover:bg-muted',
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
             ]}
           >
-            Patient App
+            Patient
           </a>
           <a
             href="/therapist"
             aria-current={currentPath === '/therapist' ? 'page' : undefined}
             class:list={[
-              'inline-flex min-h-10 sm:min-h-11 items-center whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors sm:px-3.5 sm:text-sm',
+              'rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-sm',
               currentPath === '/therapist'
                 ? 'bg-primary text-primary-foreground'
-                : 'text-foreground hover:bg-muted',
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
             ]}
           >
             Therapist
@@ -149,14 +122,10 @@ const jsonLd = {
       <slot />
     </main>
 
-    <footer class="border-t border-border bg-card">
-      <div class="mx-auto flex max-w-6xl flex-col gap-1.5 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
-        <p>
-          <span translate="no" class="font-semibold text-foreground">Kotha Boli</span> · Bangla Post-Stroke Home Speech Practice (Aethermind 2026, UN SDG Target 3.8)
-        </p>
-        <p>
-          Round 1 Static Prototype · Non-diagnostic practice tool (MIT License)
-        </p>
+    <footer class="border-t border-border/80 bg-card/60">
+      <div class="mx-auto flex max-w-5xl flex-col gap-2 px-4 py-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <p>Kotha Boli · Adaptive Bangla Speech Practice Prototype (MIT License)</p>
+        <p>Non-diagnostic guided speech practice</p>
       </div>
     </footer>
 

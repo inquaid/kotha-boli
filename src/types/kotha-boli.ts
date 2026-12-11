@@ -1,145 +1,85 @@
 export type Locale = 'bn' | 'en';
 
-export type DialectId = 'standard' | 'sylheti' | 'chatgaiya';
+export type SpeechInputMode = 'free' | 'prompted';
 
-export type PracticeStep =
-  | 'join'
-  | 'setup'
-  | 'safety'
-  | 'noise'
-  | 'baseline'
-  | 'session'
-  | 'complete';
+export type AttemptOutcome = 'comfortable' | 'struggling' | 'mastered';
 
-export type HintLevel = 0 | 1 | 2 | 3;
+export interface WordScanToken {
+  index: number;
+  spoken: string;
+  expected: string;
+  isWrong: boolean;
+  errorPattern?: string;
+}
 
-export type LadderLevel = 1 | 2 | 3;
-
-export type AttemptSimulation =
-  | 'clear'
-  | 'weak-airflow'
-  | 'dropped-ending'
-  | 'hesitant'
-  | 'dialect'
-  | 'low-volume'
-  | 'silent';
-
-export type ExceptionSeverity =
-  | 'urgent-safety'
-  | 'silent-pivot'
-  | 'stalled-trend'
-  | 'pending-approval'
-  | 'review-clip';
-
-export type DrillMode = 'standard-drill' | 'repetition-yes-no';
-
-export type WordIconId = 'rice' | 'glass' | 'medicine' | 'rickshaw' | 'water';
-
-export interface PronunciationLadderStep {
-  level: LadderLevel;
-  badgeBn: string;
-  badgeEn: string;
-  syllableBn: string;
+export interface PracticeStepItem {
+  id: string;
+  syllable: string;
   cueBn: string;
   cueEn: string;
-  audioSrc: string;
+  audioSrc?: string;
+  status: 'pending' | 'current' | 'passed' | 'recalibrated';
 }
 
-export interface WordDrillItem {
+export interface MispronouncedWordItem {
   id: string;
-  wordBn: string;
-  translit: string;
-  wordEn: string;
-  acceptedSynonyms: string[];
-  iconId: WordIconId;
-  audioSrc: string;
-  hintsBn: [string, string, string];
-  hintsEn: [string, string, string];
-  ladder: [PronunciationLadderStep, PronunciationLadderStep, PronunciationLadderStep];
+  patientId: string;
+  recordingId: string;
+  spokenWord: string;
+  expectedWord: string;
+  errorPattern: string;
+  confidence: number;
+  easySoundAnchor: string;
+  repsTarget: number;
+  repsCompleted: number;
+  mastered: boolean;
+  therapistAdjusted: boolean;
+  lastRecalibrationBn?: string;
+  lastRecalibrationEn?: string;
+  practices: PracticeStepItem[];
+  currentStepIndex: number;
+  updatedAt: string;
 }
 
-export interface ClarityDrillItem {
+export interface SpeechRecordingSummary {
   id: string;
-  pairBn: [string, string];
-  pairLabelEn: string;
-  sampleWordsBn: [string, string];
-  audioSrc: string;
-  dialectNoteBn: string;
-  dialectNoteEn: string;
-  targetVotRangeMs: [number, number];
-  ladder: [PronunciationLadderStep, PronunciationLadderStep, PronunciationLadderStep];
-}
-
-export interface VowelDrillItem {
-  id: string;
-  vowelBn: string;
-  instructionBn: string;
-  instructionEn: string;
-  targetSeconds: number;
-  audioSrc: string;
-}
-
-export interface SimulatedAcousticFeedback {
-  promptId: string;
-  targetWord: string;
-  matchedForm: string;
-  onsetLatencyMs: number;
-  pauseRatio: number;
-  speechRateSps: number;
-  cppDb: number;
-  votMs: number | null;
-  recommendedLevel?: LadderLevel;
-  trackNote: string;
-  praiseBn: string;
-  praiseEn: string;
-}
-
-export interface ClassCohort {
-  code: string;
-  name: string;
-  nameBn: string;
-  dialect: DialectId;
-  pauseWindowSec: 8 | 10;
-  packId: 'core-home' | 'rural-daily' | 'stop-clarity';
-  therapistName: string;
-  hasCustomReferenceClip: boolean;
+  patientId: string;
+  mode: SpeechInputMode;
+  promptText?: string;
+  spokenTranscript: string;
+  intendedTranscript: string;
+  totalWords: number;
+  wrongCount: number;
+  easySounds: string[];
+  tokens: WordScanToken[];
   createdAt: string;
 }
 
-export interface TrendPoint {
-  week: string;
-  wordLatencySec: number;
-  pauseRatioPct: number;
-  cppDb: number;
-  votContrastMs: number;
-}
-
-export interface PatientRecord {
+export interface TherapistAdjustmentRule {
   id: string;
-  displayName: string;
-  displayNameBn: string;
-  age: number;
-  cohortCode: string;
-  dialect: DialectId;
-  mode: DrillMode;
-  startingTier: string;
-  day1Approved: boolean;
-  silentStreak: number;
-  swallowingFlag: boolean;
-  swallowingReason?: string;
-  stalledWeek1: boolean;
-  completionRatePct: number;
-  week1LatencySec: number;
-  currentLatencySec: number;
-  consentedClipsCount: number;
-  clipExpiryDays?: number;
-  trends: TrendPoint[];
+  patientId: string;
+  errorPattern: string;
+  spokenOverride?: string;
+  expectedOverride: string;
+  preferredSyllables: string[];
+  preferredReps: number;
+  note: string;
+  createdAt: string;
 }
 
-export interface DemoState {
+export interface PatientProfile {
+  id: string;
+  name: string;
+  nameBn: string;
+  totalSessions: number;
+  totalAttempts: number;
+}
+
+export interface KothaBoliAppState {
   version: number;
-  cohorts: ClassCohort[];
-  patients: PatientRecord[];
-  activeCohortCode: string;
-  lastSafetyAlertAt: string | null;
+  activePatientId: string;
+  patients: PatientProfile[];
+  recordings: SpeechRecordingSummary[];
+  words: MispronouncedWordItem[];
+  learnedRules: TherapistAdjustmentRule[];
 }

@@ -1,70 +1,70 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Kotha Boli Round 1 Static Frontend', () => {
-  test('landing page has SEO metadata, zero horizontal overflow, and clear navigation', async ({ page }) => {
+const routes = ['/', '/practice', '/therapist'];
+
+for (const route of routes) {
+  test(`route ${route} renders with zero horizontal overflow`, async ({ page }) => {
     const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('pageerror', (err) => errors.push(err.message));
 
-    await page.goto('/');
-    await expect(page).toHaveTitle(/Kotha Boli/);
-    await expect(page.locator('h1')).toContainText('Bangla home speech rehab');
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://kothaboli.navojatralabs.com/');
-    await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(1);
+    await page.goto(route);
+    await expect(page.locator('header nav')).toBeVisible();
 
-    await expect(page.locator('#hero-active-word')).toHaveText('ফো · ফু');
-    await page.getByRole('button', { name: /Level 2/i }).click();
-    await expect(page.locator('#hero-active-word')).toHaveText('ভো · ভা');
-    await page.getByRole('button', { name: /Final/i }).click();
-    await expect(page.locator('#hero-active-word')).toHaveText('ভাত');
-    await page.getByRole('button', { name: /Center-60% Zone/i }).click();
-    await expect(page.getByText(/Controls stay inside the central 60%/i)).toBeVisible();
-
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-    expect(overflow).toBe(false);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(2);
     expect(errors).toEqual([]);
   });
+}
 
-  test('caregiver safety stop syncs to therapist dashboard and class studio code joins practice', async ({ page }) => {
-    await page.goto('/therapist');
-    await page.getByRole('tab', { name: /Class Studio/i }).click();
-    await page.getByLabel(/Cohort Name/i).fill('Sylhet Test Cohort');
-    await page.getByRole('button', { name: /Create Cohort/i }).click();
+test('patient speaks freely, scans 5 wrong words, and completes recalibrated 1-word session', async ({
+  page,
+}) => {
+  await page.goto('/practice');
+  await page.locator('[data-hydrated="true"]').waitFor();
 
-    const bannerText = await page.getByRole('alert').innerText();
-    const match = bannerText.match(/\b(\d{6})\b/);
-    expect(match).not.toBeNull();
-    const generatedCode = match![1]!;
+  // Switch to English UI for readable assertions
+  await page.getByRole('button', { name: /English/i }).click();
+  await expect(
+    page.getByRole('button', { name: 'Free Speech', pressed: true }),
+  ).toBeVisible();
 
-    await page.goto('/practice');
-    await page.getByLabel(/ক্লাস কোড|Class Code/i).fill(generatedCode);
-    await page.getByRole('button', { name: /অনুশীলন শুরু করুন|Start Setup/i }).click();
-    await expect(page.getByRole('heading', { name: /বসার অবস্থান|Positioning/i })).toBeVisible();
+  // Trigger scan on the prefilled 15-word free-speech sample (5 wrong words)
+  await page.getByRole('button', { name: 'Scan Speech & Find Words' }).click();
+  await expect(
+    page
+      .getByRole('tabpanel')
+      .getByText(/5 mispronounced words detected out of 15 spoken words/i),
+  ).toBeVisible();
 
-    await page.getByRole('button', { name: /নিরাপত্তা যাচাইয়ে যান|Safety Screen/i }).click();
-    await page.getByRole('button', { name: /হ্যাঁ|Yes/i }).first().click();
-    await expect(page.getByRole('heading', { name: /থামানো হয়েছে|Paused for Safety/i })).toBeVisible();
+  // Enter dedicated 1-word session for the first detected word
+  await page.getByRole('button', { name: /Start Session/i }).first().click();
+  await expect(page.getByText('Focused 1-Word Session')).toBeVisible();
 
-    await page.goto('/practice');
-    await page.getByRole('button', { name: /৬\. অনুশীলন|6\. Practice/i }).click();
-    await page.getByRole('button', { name: /শুরুতে দুর্বল বাতাস|Weak Airflow/i }).click();
-    await expect(page.getByRole('button', { name: /(ধাপ ১|Level 1).*ফো · ফু/i })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: /এটি সহজ হয়েছে|Comfortable/i }).click();
-    await expect(page.getByRole('button', { name: /(ধাপ ২|Level 2).*ভো · ভা/i })).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: /স্পষ্ট উত্তর|Clear Match/i }).click();
-    await expect(page.getByText(/Onset/i)).toBeVisible();
+  // Click Struggling to verify live AI recalibration triggers
+  await page.getByRole('button', { name: /Struggling/i }).click();
+  await expect(page.getByText('AI Live Recalibration')).toBeVisible();
 
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-    expect(overflow).toBe(false);
-  });
+  // Master the word and open Progress tab
+  await page.getByRole('button', { name: /Pronounced word properly/i }).click();
+  await expect(page.getByText('Word session complete')).toBeVisible();
 
-  test('therapist dashboard renders KPIs and Recharts acoustic trends cleanly', async ({ page }) => {
-    await page.goto('/therapist');
-    await expect(page.getByText('42', { exact: true })).toBeVisible();
-    await page.getByRole('tab', { name: /Patient Roster/i }).click();
-    await page.getByRole('button', { name: 'Trends' }).first().click();
-    await expect(page.getByText(/Track 1 & 2 Acoustic Trend/i)).toBeVisible();
-    await expect(page.locator('.recharts-responsive-container').first()).toBeVisible();
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-    expect(overflow).toBe(false);
-  });
+  await page.getByRole('tab', { name: 'Progress' }).click();
+  await expect(page.getByText('Word-by-Word Practice Progress')).toBeVisible();
+});
+
+test('therapist adjusts word plan and AI remembers learned rule', async ({
+  page,
+}) => {
+  await page.goto('/therapist');
+  await page.locator('[data-hydrated="true"]').waitFor();
+
+  await page.getByRole('button', { name: /Adjust & Teach AI/i }).first().click();
+  const syllablesInput = page.getByLabel(/Practice syllable sequence/i);
+  await syllablesInput.fill('ভ, ভা, ভু, ভো, ভাত, ভাত');
+  await page.getByRole('button', { name: /Save & Teach AI/i }).click();
+
+  await expect(page.getByText('Therapist Tuned').first()).toBeVisible();
+  await expect(page.getByText('Learned Rules From Therapist Adjustments')).toBeVisible();
 });

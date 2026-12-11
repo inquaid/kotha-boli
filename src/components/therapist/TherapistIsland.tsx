@@ -1,8 +1,33 @@
-import * as React from 'react';
-import { RotateCcw } from 'lucide-react';
-import { Toaster, toast } from 'sonner';
+import { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  Brain,
+  CheckCircle2,
+  Languages,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Field, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Toaster } from '@/components/ui/sonner';
 import {
   Table,
   TableBody,
@@ -11,335 +36,465 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { INITIAL_DEMO_STATE } from '@/data/mock-patients';
-import { translate } from '@/i18n';
 import {
-  generateUniqueCohortCode,
-  loadDemoState,
-  resetDemoState,
-  saveDemoState,
-} from '@/lib/demo-store';
-import { cn } from '@/lib/utils';
-import type { ClassCohort, DemoState, DialectId, Locale, PatientRecord, TrendPoint } from '@/types/kotha-boli';
-import { ClassStudio } from './ClassStudio';
-import { ExceptionQueue } from './ExceptionQueue';
-import { KpiStrip } from './KpiStrip';
+  INITIAL_APP_STATE,
+  makePracticeSteps,
+} from '@/data/speech-demo-data';
+import { translate } from '@/i18n';
+import { loadAppState, saveAppState } from '@/lib/demo-store';
+import type {
+  KothaBoliAppState,
+  Locale,
+  MispronouncedWordItem,
+  TherapistAdjustmentRule,
+} from '@/types/kotha-boli';
 
-const PatientDetailSheet = React.lazy(() =>
-  import('./PatientDetailSheet').then((m) => ({ default: m.PatientDetailSheet }))
-);
+interface EditorDraft {
+  wordId: string;
+  expectedWord: string;
+  syllablesCsv: string;
+  repsTarget: number;
+  note: string;
+}
 
-function OnsetSparkline({ trends }: { trends: TrendPoint[] }) {
-  if (trends.length < 2) {
-    return (
-      <span className="text-xs text-muted-foreground tabular-nums">
-        Baseline
-      </span>
-    );
+function normalizeSyllablePlan(
+  rawCsv: string,
+  targetReps: number,
+  expectedWord: string,
+): string[] {
+  const clampedReps = Math.min(10, Math.max(5, targetReps));
+  const parsed = rawCsv
+    .split(/[,،\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const seed = parsed.length > 0 ? parsed : [expectedWord];
+  const result = [...seed];
+  while (result.length < clampedReps) {
+    result.push(expectedWord);
   }
-  const width = 68;
-  const height = 22;
-  const values = trends.map((t) => t.wordLatencySec);
-  const min = Math.min(...values, 2);
-  const max = Math.max(...values, 9);
-  const range = Math.max(max - min, 1);
-
-  const points = values
-    .map((val, idx) => {
-      const x = 4 + (idx / (values.length - 1)) * (width - 8);
-      const y = height - 4 - ((val - min) / range) * (height - 8);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-
-  const improving = values[values.length - 1]! < values[0]! - 0.5;
-  const strokeColor = improving ? '#166534' : '#92400E';
-
-  return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      width={width}
-      height={height}
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <polyline
-        fill="none"
-        stroke={strokeColor}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={points}
-      />
-    </svg>
-  );
+  return result.slice(0, clampedReps);
 }
 
 export function TherapistIsland() {
-  const [locale, setLocale] = React.useState<Locale>('en');
-  const [demoState, setDemoState] = React.useState<DemoState>(INITIAL_DEMO_STATE);
-  const [selectedPatient, setSelectedPatient] = React.useState<PatientRecord | null>(null);
-  const [activeTab, setActiveTab] = React.useState<string>('queue');
-  const [onlyExceptions, setOnlyExceptions] = React.useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [locale, setLocale] = useState<Locale>('en');
+  const [appState, setAppState] =
+    useState<KothaBoliAppState>(INITIAL_APP_STATE);
+  const [patientFilter, setPatientFilter] = useState<string>('all');
+  const [draft, setDraft] = useState<EditorDraft | null>(null);
 
-  React.useEffect(() => {
-    const win = window as Window & {
-      __kothaTherapistHydrated?: boolean;
-      __kothaPendingTab?: string;
-    };
-    win.__kothaTherapistHydrated = true;
-    if (win.__kothaPendingTab === 'queue' || win.__kothaPendingTab === 'roster' || win.__kothaPendingTab === 'studio') {
-      setActiveTab(win.__kothaPendingTab);
-      delete win.__kothaPendingTab;
-    }
-
-    const sync = () => setDemoState(loadDemoState());
-    sync();
-    window.addEventListener('storage', sync);
-    window.addEventListener('focus', sync);
-    return () => {
-      window.removeEventListener('storage', sync);
-      window.removeEventListener('focus', sync);
-    };
+  useEffect(() => {
+    setHydrated(true);
+    setAppState(loadAppState());
   }, []);
 
-  function updatePatients(updater: (prev: PatientRecord[]) => PatientRecord[]) {
-    const next: DemoState = {
-      ...demoState,
-      patients: updater(demoState.patients),
+  const updateState = (next: KothaBoliAppState) => {
+    setAppState(next);
+    saveAppState(next);
+  };
+
+  const visibleWords =
+    patientFilter === 'all'
+      ? appState.words
+      : appState.words.filter((w) => w.patientId === patientFilter);
+
+  const visibleRules =
+    patientFilter === 'all'
+      ? appState.learnedRules
+      : appState.learnedRules.filter((r) => r.patientId === patientFilter);
+
+  const masteredCount = visibleWords.filter((w) => w.mastered).length;
+
+  const openEditor = (word: MispronouncedWordItem) => {
+    setDraft({
+      wordId: word.id,
+      expectedWord: word.expectedWord,
+      syllablesCsv: word.practices.map((p) => p.syllable).join(', '),
+      repsTarget: word.repsTarget,
+      note:
+        locale === 'bn'
+          ? 'ক্লিনিকাল উচ্চারণ সমন্বয়'
+          : 'Adjusted syllable gradient for clearer voice onset',
+    });
+  };
+
+  const handleSaveAndTeach = (
+    e: React.SyntheticEvent<HTMLFormElement>,
+    word: MispronouncedWordItem,
+  ) => {
+    e.preventDefault();
+    if (!draft) return;
+
+    const cleanExpected = draft.expectedWord.trim() || word.expectedWord;
+    const normalizedSyllables = normalizeSyllablePlan(
+      draft.syllablesCsv,
+      draft.repsTarget,
+      cleanExpected,
+    );
+    const rebuiltSteps = makePracticeSteps(normalizedSyllables, cleanExpected);
+
+    const updatedWord: MispronouncedWordItem = {
+      ...word,
+      expectedWord: cleanExpected,
+      repsTarget: normalizedSyllables.length,
+      repsCompleted: 0,
+      currentStepIndex: 0,
+      mastered: false,
+      therapistAdjusted: true,
+      lastRecalibrationBn:
+        'থেরাপিস্ট সমন্বয় অনুযায়ী নতুন অনুশীলন ক্রম সেট করা হয়েছে।',
+      lastRecalibrationEn:
+        'Updated with therapist-calibrated practice ladder.',
+      practices: rebuiltSteps,
+      updatedAt: new Date().toISOString(),
     };
-    setDemoState(next);
-    saveDemoState(next);
-  }
 
-  function handleApproveDay1(patientId: string) {
-    updatePatients((prev) =>
-      prev.map((p) => (p.id === patientId ? { ...p, day1Approved: true } : p))
-    );
-    toast.success(locale === 'bn' ? 'অনুশীলন স্তর অনুমোদিত হয়েছে' : 'Day-1 drill tier approved & active');
-  }
-
-  function handlePivotSilent(patientId: string) {
-    updatePatients((prev) =>
-      prev.map((p) => (p.id === patientId ? { ...p, mode: 'repetition-yes-no' } : p))
-    );
-    toast.success(
-      locale === 'bn' ? 'রোগীকে পুনরাবৃত্তি মোডে নেওয়া হয়েছে' : 'Pivoted patient to repetition / yes-no mode'
-    );
-  }
-
-  function handleClearSwallowing(patientId: string) {
-    updatePatients((prev) =>
-      prev.map((p) =>
-        p.id === patientId ? { ...p, swallowingFlag: false, swallowingReason: undefined } : p
-      )
-    );
-    toast.success(locale === 'bn' ? 'সতর্কতা সম্পন্ন চিহ্নিত হয়েছে' : 'Safety alert marked reviewed');
-  }
-
-  function handleCreateCohort(input: {
-    name: string;
-    dialect: DialectId;
-    pauseWindowSec: 8 | 10;
-    packId: ClassCohort['packId'];
-    hasCustomReferenceClip: boolean;
-  }): ClassCohort {
-    const code = generateUniqueCohortCode(demoState.cohorts);
-    const created: ClassCohort = {
-      code,
-      name: input.name,
-      nameBn: input.name,
-      dialect: input.dialect,
-      pauseWindowSec: input.pauseWindowSec,
-      packId: input.packId,
-      therapistName: 'Farhana Rahman, SLT (CRP)',
-      hasCustomReferenceClip: input.hasCustomReferenceClip,
-      createdAt: new Date().toISOString().slice(0, 10),
+    const newRule: TherapistAdjustmentRule = {
+      id: `rule-${Date.now()}`,
+      patientId: word.patientId,
+      errorPattern: word.errorPattern,
+      spokenOverride: word.spokenWord,
+      expectedOverride: cleanExpected,
+      preferredSyllables: normalizedSyllables,
+      preferredReps: normalizedSyllables.length,
+      note: draft.note.trim() || 'Therapist syllable sequence adjustment',
+      createdAt: new Date().toISOString(),
     };
-    const next: DemoState = {
-      ...demoState,
-      cohorts: [created, ...demoState.cohorts],
-      activeCohortCode: code,
-    };
-    setDemoState(next);
-    saveDemoState(next);
-    toast.success(`Cohort code ${code} ready for Caregiver Join`);
-    return created;
-  }
 
-  function handleReset() {
-    const fresh = resetDemoState();
-    setDemoState(fresh);
-    toast.success('Demo state reset');
-  }
+    const remainingRules = appState.learnedRules.filter(
+      (r) =>
+        !(
+          r.patientId === word.patientId &&
+          r.errorPattern === word.errorPattern &&
+          r.expectedOverride === cleanExpected
+        ),
+    );
 
-  const visibleRoster = onlyExceptions
-    ? demoState.patients.filter(
-        (p) => p.swallowingFlag || p.silentStreak >= 3 || p.stalledWeek1 || !p.day1Approved
-      )
-    : demoState.patients;
+    updateState({
+      ...appState,
+      words: appState.words.map((w) => (w.id === word.id ? updatedWord : w)),
+      learnedRules: [newRule, ...remainingRules],
+    });
+
+    setDraft(null);
+    toast.success(translate(locale, 'therapist.savedToast'));
+  };
+
+  const handleDeleteRule = (ruleId: string) => {
+    updateState({
+      ...appState,
+      learnedRules: appState.learnedRules.filter((r) => r.id !== ruleId),
+    });
+  };
+
+  const getPatientName = (patientId: string) => {
+    const found = appState.patients.find((p) => p.id === patientId);
+    if (!found) return patientId;
+    return locale === 'bn' ? found.nameBn : found.name;
+  };
 
   return (
-    <div className="mx-auto max-w-6xl min-w-0 overflow-x-hidden px-4 py-6 sm:px-6 sm:py-8 flex flex-col gap-6">
+    <section
+      data-hydrated={hydrated ? 'true' : 'false'}
+      className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8"
+    >
       <Toaster position="bottom-right" />
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-1 min-w-0">
-          <h1 className="text-2xl font-bold text-foreground sm:text-3xl">
+      <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">
+              {translate(locale, 'app.therapistBadge')}
+            </Badge>
+            <Select value={patientFilter} onValueChange={setPatientFilter}>
+              <SelectTrigger className="font-bengali min-w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">
+                  {locale === 'bn' ? 'সকল রোগী' : 'All Patients'}
+                </SelectItem>
+                {appState.patients.map((p) => (
+                  <SelectItem key={p.id} value={p.id} className="font-bengali">
+                    {locale === 'bn' ? p.nameBn : p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setLocale((prev) => (prev === 'bn' ? 'en' : 'bn'))}
+          >
+            <Languages data-icon="inline-start" aria-hidden="true" />
+            <span>{translate(locale, 'lang.toggle')}</span>
+          </Button>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
             {translate(locale, 'therapist.title')}
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="max-w-3xl text-sm text-muted-foreground">
             {translate(locale, 'therapist.subtitle')}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg bg-muted p-0.5">
-            <button
-              type="button"
-              onClick={() => setLocale('en')}
-              className={cn(
-                'min-h-9 rounded-md px-3 py-1 text-xs font-semibold transition-colors',
-                locale === 'en' ? 'bg-card text-foreground' : 'text-muted-foreground'
-              )}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              onClick={() => setLocale('bn')}
-              className={cn(
-                'min-h-9 rounded-md px-3 py-1 text-xs font-semibold transition-colors',
-                locale === 'bn' ? 'bg-card text-foreground' : 'text-muted-foreground'
-              )}
-            >
-              বাংলা
-            </button>
-          </div>
-          <Button type="button" variant="outline" size="lg" className="min-h-10" onClick={handleReset}>
-            <RotateCcw data-icon="inline-start" aria-hidden="true" />
-            {translate(locale, 'common.resetDemo')}
-          </Button>
+        <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+          <span className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 font-medium text-foreground tabular-nums">
+            {translate(locale, 'therapist.statWords')}: {visibleWords.length}
+          </span>
+          <span className="rounded-lg border border-border bg-positive-surface/50 px-3 py-1.5 font-medium text-positive-foreground tabular-nums">
+            {translate(locale, 'therapist.statMastered')}: {masteredCount}
+          </span>
+          <span className="rounded-lg border border-border bg-primary/10 px-3 py-1.5 font-medium text-primary tabular-nums">
+            {translate(locale, 'therapist.statLearned')}: {visibleRules.length}
+          </span>
         </div>
       </div>
 
-      <KpiStrip locale={locale} patients={demoState.patients} />
+      <Card>
+        <CardHeader>
+          <CardTitle>{translate(locale, 'therapist.wordPlansTitle')}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3">
+          {visibleWords.map((word) => {
+            const isEditing = draft?.wordId === word.id;
+            return (
+              <div
+                key={word.id}
+                className="flex flex-col gap-3 rounded-xl border border-border bg-muted/20 p-4"
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bengali text-xs font-medium text-muted-foreground">
+                        {getPatientName(word.patientId)}
+                      </span>
+                      <Badge variant="outline" className="font-mono text-[11px]">
+                        {word.errorPattern}
+                      </Badge>
+                      {word.therapistAdjusted ? (
+                        <Badge variant="secondary">
+                          <Sparkles aria-hidden="true" />
+                          <span>
+                            {translate(locale, 'scan.therapistNoteTag')}
+                          </span>
+                        </Badge>
+                      ) : null}
+                      {word.mastered ? (
+                        <Badge className="bg-positive-surface text-positive-foreground">
+                          <CheckCircle2 aria-hidden="true" />
+                          <span>{translate(locale, 'scan.masteredTag')}</span>
+                        </Badge>
+                      ) : null}
+                    </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="flex min-w-0 flex-col gap-4">
-        <TabsList className="grid h-auto w-full grid-cols-3 sm:inline-flex sm:w-fit">
-          <TabsTrigger value="queue" data-tab-target="queue" onClick={() => setActiveTab('queue')} className="whitespace-normal py-2 text-center text-xs leading-tight sm:whitespace-nowrap sm:text-sm">
-            {translate(locale, 'therapist.tab.queue')}
-          </TabsTrigger>
-          <TabsTrigger value="roster" data-tab-target="roster" onClick={() => setActiveTab('roster')} className="whitespace-normal py-2 text-center text-xs leading-tight sm:whitespace-nowrap sm:text-sm">
-            {translate(locale, 'therapist.tab.roster')}
-          </TabsTrigger>
-          <TabsTrigger value="studio" data-tab-target="studio" onClick={() => setActiveTab('studio')} className="whitespace-normal py-2 text-center text-xs leading-tight sm:whitespace-nowrap sm:text-sm">
-            {translate(locale, 'therapist.tab.studio')}
-          </TabsTrigger>
-        </TabsList>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bengali rounded-md bg-cue-surface px-2 py-0.5 text-sm font-medium text-cue-foreground">
+                        {word.spokenWord}
+                      </span>
+                      <ArrowRight
+                        className="size-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span className="font-bengali text-xl font-bold text-foreground">
+                        {word.expectedWord}
+                      </span>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        ({word.repsCompleted}/{word.repsTarget})
+                      </span>
+                    </div>
 
-        <TabsContent value="queue" className="min-w-0">
-          <ExceptionQueue
-            locale={locale}
-            patients={demoState.patients}
-            onApproveDay1={handleApproveDay1}
-            onPivotSilent={handlePivotSilent}
-            onClearSwallowing={handleClearSwallowing}
-            onInspectPatient={setSelectedPatient}
-          />
-        </TabsContent>
+                    <div className="flex flex-wrap gap-1.5">
+                      {word.practices.map((step, idx) => (
+                        <span
+                          key={step.id}
+                          className="font-bengali rounded-md border border-border bg-card px-2 py-0.5 text-xs text-foreground"
+                        >
+                          <span className="mr-1 text-[10px] text-muted-foreground tabular-nums">
+                            {idx + 1}.
+                          </span>
+                          {step.syllable}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
 
-        <TabsContent value="roster" className="flex min-w-0 flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">
-              Showing 5 representative records from the 42-patient cohort. Select Trends to open full acoustic curves.
-            </p>
-            <Button
-              type="button"
-              size="sm"
-              variant={onlyExceptions ? 'default' : 'outline'}
-              onClick={() => setOnlyExceptions((v) => !v)}
-            >
-              {onlyExceptions ? 'Showing Exceptions Only' : 'Filter: Exceptions Only'}
-            </Button>
-          </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isEditing ? 'ghost' : 'outline'}
+                    onClick={() =>
+                      isEditing ? setDraft(null) : openEditor(word)
+                    }
+                  >
+                    <SlidersHorizontal data-icon="inline-start" aria-hidden="true" />
+                    <span>
+                      {isEditing
+                        ? translate(locale, 'therapist.cancelBtn')
+                        : translate(locale, 'therapist.adjustBtn')}
+                    </span>
+                  </Button>
+                </div>
 
-          <div className="w-full min-w-0 overflow-hidden rounded-xl border border-border bg-card">
+                {isEditing && draft ? (
+                  <form
+                    onSubmit={(e) => handleSaveAndTeach(e, word)}
+                    className="grid grid-cols-1 gap-3 border-t border-border pt-3 sm:grid-cols-2"
+                  >
+                    <Field>
+                      <FieldLabel htmlFor={`expected-${word.id}`}>
+                        {translate(locale, 'therapist.editExpectedLabel')}
+                      </FieldLabel>
+                      <Input
+                        id={`expected-${word.id}`}
+                        value={draft.expectedWord}
+                        onChange={(e) =>
+                          setDraft({ ...draft, expectedWord: e.target.value })
+                        }
+                        className="font-bengali"
+                      />
+                    </Field>
+
+                    <Field>
+                      <FieldLabel htmlFor={`reps-${word.id}`}>
+                        {translate(locale, 'therapist.editRepsLabel')}
+                      </FieldLabel>
+                      <Input
+                        id={`reps-${word.id}`}
+                        type="number"
+                        min={5}
+                        max={10}
+                        value={draft.repsTarget}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            repsTarget: Number(e.target.value) || 5,
+                          })
+                        }
+                      />
+                    </Field>
+
+                    <Field className="sm:col-span-2">
+                      <FieldLabel htmlFor={`syllables-${word.id}`}>
+                        {translate(locale, 'therapist.editSyllablesLabel')}
+                      </FieldLabel>
+                      <Input
+                        id={`syllables-${word.id}`}
+                        value={draft.syllablesCsv}
+                        onChange={(e) =>
+                          setDraft({ ...draft, syllablesCsv: e.target.value })
+                        }
+                        className="font-bengali"
+                      />
+                    </Field>
+
+                    <Field className="sm:col-span-2">
+                      <FieldLabel htmlFor={`note-${word.id}`}>
+                        {translate(locale, 'therapist.editNoteLabel')}
+                      </FieldLabel>
+                      <Input
+                        id={`note-${word.id}`}
+                        value={draft.note}
+                        onChange={(e) =>
+                          setDraft({ ...draft, note: e.target.value })
+                        }
+                      />
+                    </Field>
+
+                    <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
+                      <Button type="submit" size="sm">
+                        <Brain data-icon="inline-start" aria-hidden="true" />
+                        <span>{translate(locale, 'therapist.saveTeachBtn')}</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setDraft(null)}
+                      >
+                        {translate(locale, 'therapist.cancelBtn')}
+                      </Button>
+                    </div>
+                  </form>
+                ) : null}
+              </div>
+            );
+          })}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{translate(locale, 'therapist.learnedRulesTitle')}</CardTitle>
+          <CardDescription>
+            {visibleRules.length === 0
+              ? translate(locale, 'therapist.learnedRulesEmpty')
+              : undefined}
+          </CardDescription>
+        </CardHeader>
+        {visibleRules.length > 0 ? (
+          <CardContent>
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Patient</TableHead>
-                  <TableHead>Cohort</TableHead>
-                  <TableHead>Dialect</TableHead>
-                  <TableHead>Onset (W1 → Now)</TableHead>
-                  <TableHead>Trend</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Action</TableHead>
+                  <TableHead>{translate(locale, 'therapist.rulePattern')}</TableHead>
+                  <TableHead>{translate(locale, 'therapist.rulePlan')}</TableHead>
+                  <TableHead>{translate(locale, 'therapist.ruleNote')}</TableHead>
+                  <TableHead className="text-right" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {visibleRoster.map((p) => (
-                  <TableRow key={p.id}>
-                    <TableCell className="font-medium">
-                      {locale === 'bn' ? p.displayNameBn : p.displayName}
+                {visibleRules.map((rule) => (
+                  <TableRow key={rule.id}>
+                    <TableCell className="whitespace-normal">
+                      <div className="flex flex-col gap-1">
+                        <span className="font-bengali font-semibold text-foreground">
+                          {rule.expectedOverride}
+                        </span>
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {rule.errorPattern}
+                        </span>
+                      </div>
                     </TableCell>
-                    <TableCell className="font-mono text-xs tabular-nums">{p.cohortCode}</TableCell>
-                    <TableCell className="capitalize">{p.dialect}</TableCell>
-                    <TableCell className="tabular-nums">
-                      {p.week1LatencySec}s → {p.currentLatencySec}s
+                    <TableCell className="whitespace-normal">
+                      <div className="flex flex-wrap gap-1">
+                        {rule.preferredSyllables.map((syllable, idx) => (
+                          <span
+                            key={`${rule.id}-${idx}`}
+                            className="font-bengali rounded border border-border bg-muted/40 px-1.5 py-0.5 text-xs"
+                          >
+                            {syllable}
+                          </span>
+                        ))}
+                      </div>
                     </TableCell>
-                    <TableCell>
-                      <OnsetSparkline trends={p.trends} />
-                    </TableCell>
-                    <TableCell>
-                      {p.swallowingFlag ? (
-                        <Badge variant="destructive">Safety Stop</Badge>
-                      ) : !p.day1Approved ? (
-                        <Badge>Day-1 Due</Badge>
-                      ) : p.silentStreak >= 3 ? (
-                        <Badge variant="secondary">3x Silent</Badge>
-                      ) : p.stalledWeek1 ? (
-                        <Badge variant="outline">Stalled</Badge>
-                      ) : (
-                        <Badge variant="secondary">On Track</Badge>
-                      )}
+                    <TableCell className="max-w-xs whitespace-normal text-xs text-muted-foreground">
+                      {rule.note}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button
                         type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setSelectedPatient(p)}
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => handleDeleteRule(rule.id)}
+                        aria-label={translate(locale, 'therapist.deleteRuleBtn')}
                       >
-                        Trends
+                        <Trash2 data-icon="inline-start" aria-hidden="true" />
+                        <span>{translate(locale, 'therapist.deleteRuleBtn')}</span>
                       </Button>
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="studio">
-          <ClassStudio
-            locale={locale}
-            cohorts={demoState.cohorts}
-            onCreateCohort={handleCreateCohort}
-          />
-        </TabsContent>
-      </Tabs>
-
-      {selectedPatient ? (
-        <React.Suspense fallback={null}>
-          <PatientDetailSheet
-            locale={locale}
-            patient={selectedPatient}
-            onClose={() => setSelectedPatient(null)}
-          />
-        </React.Suspense>
-      ) : null}
-    </div>
+          </CardContent>
+        ) : null}
+      </Card>
+    </section>
   );
 }

@@ -1,84 +1,39 @@
 ---
 import BaseLayout from '@/layouts/BaseLayout.astro';
-import AdaptiveLadderDiagram from '@/components/static/AdaptiveLadderDiagram.astro';
-import ClinicalReachGraphic from '@/components/static/ClinicalReachGraphic.astro';
 import HeroPreviewCard from '@/components/static/HeroPreviewCard.astro';
 import PipelineDiagram from '@/components/static/PipelineDiagram.astro';
-
-const barriers = [
-  {
-    figure: '0.9 SLTs / Million',
-    detail: 'About 100 to 120 therapists serve 160M+ people, mostly in Dhaka; only 22% of CRP stroke patients receive rehab referrals.',
-  },
-  {
-    figure: '40.39% Post-Stroke Aphasia',
-    detail: '77.88% develop non-fluent speech (Broca’s 38.5%, Global 27.9%), making dense reading and long forms unusable.',
-  },
-  {
-    figure: '$328 / Month Travel Cost',
-    detail: 'Rural families cannot afford three urban clinic trips a week, and global therapy apps lack Bangla.',
-  },
-];
-
-const careLoop = [
-  {
-    num: '1',
-    title: 'Class Studio',
-    text: 'A therapist picks dialect rules, an 8 or 10s wait window, and Bangla word packs to issue a 6-digit code.',
-  },
-  {
-    num: '2',
-    title: 'Caregiver Onboarding',
-    text: 'Family enters the code, clears the 3-question swallowing check, tests room noise, and records a Day-1 baseline.',
-  },
-  {
-    num: '3',
-    title: '10-Second Approval',
-    text: 'The therapist reviews Day-1 numbers in the triage queue and taps Approve to unlock daily drills.',
-  },
-  {
-    num: '4',
-    title: '15-Min Daily Sessions',
-    text: 'Patients practice spoken words and stop clarity at home while the clinic sees only exceptions needing review.',
-  },
-];
 ---
 
 <BaseLayout
-  title="Kotha Boli — Bangla Post-Stroke Home Speech Rehab"
-  description="Bangla mobile web post-stroke speech rehabilitation connecting family caregivers and stroke survivors with exception-first speech therapist oversight (UN SDG Target 3.8)."
+  title="Kotha Boli · Adaptive Bangla Speech Practice"
+  description="Speak freely in Bangla, inspect AI-detected mispronounced words, complete dedicated one-word adaptive sessions, and calibrate practice plans as a therapist."
   lang="en"
   canonicalPath="/"
 >
-  <!-- 1. Split Hero with Live Interactive Drill Artifact -->
-  <section class="border-b border-border bg-card">
-    <div class="mx-auto grid max-w-6xl items-center gap-8 px-4 py-10 sm:px-6 sm:py-14 lg:grid-cols-12 lg:gap-10">
+  <section class="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
+    <div class="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
       <div class="flex flex-col gap-5 lg:col-span-6">
-        <h1 class="text-3xl font-bold tracking-tight text-foreground sm:text-5xl leading-[1.12]">
-          Bangla home speech rehab, from one clinic to forty homes
+        <h1 class="font-display text-3xl leading-[1.12] font-bold tracking-tight text-foreground sm:text-5xl">
+          Speak first. Practice one mispronounced Bangla word at a time.
         </h1>
         <p class="max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-          Families guide 15-minute spoken Bangla sessions on any phone while one hospital therapist reviews only alerts that need clinical action.
+          Patients speak freely or with an optional prompt, review every mispronounced word mapped to its expected target, and train with adaptive 5 to 10 step syllable sessions while therapists tune the AI.
         </p>
 
-        <div class="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
+        <div class="flex flex-wrap items-center gap-3 pt-1">
           <a
             href="/practice"
-            class="btn-tactile inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-primary px-6 py-3 text-base font-semibold text-primary-foreground hover:opacity-95 sm:w-auto"
+            class="btn-tactile inline-flex h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            Launch Patient App
+            1. Open Patient App
           </a>
           <a
             href="/therapist"
-            class="btn-tactile inline-flex min-h-12 w-full items-center justify-center rounded-xl border border-border bg-background px-6 py-3 text-base font-semibold text-foreground hover:bg-muted sm:w-auto"
+            class="inline-flex h-11 items-center justify-center rounded-lg border border-border bg-card px-5 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
           >
-            Open Therapist Dashboard
+            2. Open Therapist Admin
           </a>
         </div>
-
-        <p class="text-xs font-medium text-muted-foreground">
-          Aethermind 2026 Medical &amp; Healthcare · UN SDG Target 3.8
-        </p>
       </div>
 
       <div class="lg:col-span-6">
@@ -87,141 +42,43 @@ const careLoop = [
     </div>
   </section>
 
-  <!-- 2. Open Evidence Strip + Reach Geometry -->
-  <section class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
-    <div class="grid items-start gap-8 lg:grid-cols-12 lg:gap-10">
-      <div class="flex flex-col gap-5 lg:col-span-6">
-        <div>
-          <h2 class="text-2xl font-bold text-foreground sm:text-3xl">
-            Why home speech care stays out of reach
-          </h2>
-          <p class="mt-1.5 text-sm text-muted-foreground">
-            Findings from NINS&amp;H, CRP, and Lahiri et al. (2020) shape every control on screen.
-          </p>
-        </div>
-
-        <dl class="divide-y divide-border border-y border-border">
-          {barriers.map((item) => (
-            <div class="py-4 flex flex-col gap-1">
-              <dt class="font-display text-lg font-bold text-primary tabular-nums">
-                {item.figure}
-              </dt>
-              <dd class="text-sm leading-relaxed text-muted-foreground">
-                {item.detail}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-
-      <div class="lg:col-span-6">
-        <ClinicalReachGraphic />
-      </div>
-    </div>
-  </section>
-
-  <!-- 3. Connected 4-Step Care Sequence + Adaptive Syllable Flow -->
-  <section class="border-y border-border bg-card">
-    <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
+  <section class="border-t border-border/80 bg-muted/20">
+    <div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-10 sm:px-6 sm:py-12">
       <div class="flex flex-col gap-1">
-        <h2 class="text-2xl font-bold text-foreground sm:text-3xl">
-          Four steps from discharge to daily practice
+        <h2 class="font-display text-2xl font-bold tracking-tight text-foreground">
+          Two Roles, Four AI Tasks
         </h2>
-        <p class="mt-1 text-sm text-muted-foreground">
-          Test the full loop across the <a href="/therapist" class="font-semibold text-primary underline">Therapist Class Studio</a> and <a href="/practice" class="font-semibold text-primary underline">Patient App</a>.
+        <p class="text-sm text-muted-foreground">
+          Built around whole-utterance word detection, comfort-matched syllable calibration, infinite patient sessions, and therapist feedback learning.
         </p>
       </div>
 
-      <ol class="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        {careLoop.map((item, idx) => (
-          <li class="relative flex flex-col gap-2.5 border-l border-border pl-4 lg:border-l-0 lg:border-t lg:pl-0 lg:pt-5">
-            <div class="flex items-center gap-2.5">
-              <span class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground tabular-nums">
-                {item.num}
-              </span>
-              <h3 class="text-base font-bold text-foreground">{item.title}</h3>
-              {idx < careLoop.length - 1 ? (
-                <span class="hidden lg:inline text-xs text-muted-foreground/60 ml-auto" aria-hidden="true">→</span>
-              ) : null}
-            </div>
+      <PipelineDiagram />
+
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div class="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5">
+          <div class="flex flex-col gap-1.5">
+            <h3 class="text-lg font-semibold text-foreground">1. Patient Dashboard</h3>
             <p class="text-sm leading-relaxed text-muted-foreground">
-              {item.text}
+              Speak freely by default or toggle a sentence prompt, scan all wrong words, pick 1 word for a live recalibrating session, practice infinitely, and view progress.
             </p>
-          </li>
-        ))}
-      </ol>
-
-      <AdaptiveLadderDiagram />
-    </div>
-  </section>
-
-  <!-- 4. Visual Two-Track Pipeline + Progressive Technical Spec -->
-  <section class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
-    <PipelineDiagram />
-  </section>
-
-  <!-- 5. Open Safety Boundaries & Sustainability Strip -->
-  <section class="border-t border-border bg-card">
-    <div class="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12 flex flex-col gap-6 sm:gap-8">
-      <div>
-        <h2 class="text-xl font-bold text-foreground sm:text-2xl">
-          Clinical safety and scope boundaries
-        </h2>
-      </div>
-
-      <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        <div class="flex flex-col gap-2">
-          <div class="flex items-center gap-2 text-primary">
-            <svg viewBox="0 0 24 24" class="size-4.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="2" y1="14" x2="6" y2="14" /><line x1="10" y1="8" x2="14" y2="8" /><line x1="18" y1="16" x2="22" y2="16" />
-            </svg>
-            <h3 class="text-sm font-bold text-foreground">Non-diagnostic tracking</h3>
           </div>
-          <p class="text-sm leading-relaxed text-muted-foreground">
-            Measures daily progress against each patient’s Day-1 baseline for therapist tier approval.
-          </p>
+          <a href="/practice" class="text-sm font-semibold text-primary hover:underline">
+            Launch Patient Dashboard &rarr;
+          </a>
         </div>
 
-        <div class="flex flex-col gap-2">
-          <div class="flex items-center gap-2 text-primary">
-            <svg viewBox="0 0 24 24" class="size-4.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" /><path d="m9 12 2 2 4-4" />
-            </svg>
-            <h3 class="text-sm font-bold text-foreground">Zero swallowing drills</h3>
+        <div class="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5">
+          <div class="flex flex-col gap-1.5">
+            <h3 class="text-lg font-semibold text-foreground">2. Therapist Admin</h3>
+            <p class="text-sm leading-relaxed text-muted-foreground">
+              Inspect patient mispronounced words alongside AI-generated syllable plans, adjust target words or practice steps, and save so the AI learns from your corrections.
+            </p>
           </div>
-          <p class="text-sm leading-relaxed text-muted-foreground">
-            Excludes feeding and swallowing tasks across all screens due to 46.6% to 58.8% aspiration risk.
-          </p>
+          <a href="/therapist" class="text-sm font-semibold text-primary hover:underline">
+            Launch Therapist Admin &rarr;
+          </a>
         </div>
-
-        <div class="flex flex-col gap-2">
-          <div class="flex items-center gap-2 text-primary">
-            <svg viewBox="0 0 24 24" class="size-4.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" y1="19" x2="12" y2="22" />
-            </svg>
-            <h3 class="text-sm font-bold text-foreground">Spoken Bangla practice</h3>
-          </div>
-          <p class="text-sm leading-relaxed text-muted-foreground">
-            Requires spoken words and consonant bursts instead of silent tap-board symbols.
-          </p>
-        </div>
-
-        <div class="flex flex-col gap-2">
-          <div class="flex items-center gap-2 text-primary">
-            <svg viewBox="0 0 24 24" class="size-4.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" />
-            </svg>
-            <h3 class="text-sm font-bold text-foreground">Deterministic scoring</h3>
-          </div>
-          <p class="text-sm leading-relaxed text-muted-foreground">
-            Uses acoustic math and constrained phoneme alignment over target words, never LLM grading.
-          </p>
-        </div>
-      </div>
-
-      <div class="rounded-xl border border-border bg-background px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-        <strong class="font-semibold text-foreground">Sustainability path:</strong>{' '}
-        Diaspora family plans ($10 to $20/mo for parents in Bangladesh), Gulf prepaid vouchers, Praava and DocTime outpatient QR cards, and CRP/NINS&amp;H discharge cohort codes.
       </div>
     </div>
   </section>

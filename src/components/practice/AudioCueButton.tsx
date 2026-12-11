@@ -1,66 +1,108 @@
-import * as React from 'react';
-import { Volume2, Square } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Square, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 interface AudioCueButtonProps {
-  src: string;
+  src?: string;
+  speechText?: string;
   label: string;
-  playingLabel: string;
-  size?: 'default' | 'lg';
+  stopLabel?: string;
+  size?: 'default' | 'sm' | 'lg' | 'xs';
+  variant?: 'default' | 'outline' | 'secondary' | 'ghost';
   className?: string;
 }
 
 export function AudioCueButton({
   src,
+  speechText,
   label,
-  playingLabel,
-  size = 'lg',
+  stopLabel,
+  size = 'sm',
+  variant = 'outline',
   className,
 }: AudioCueButtonProps) {
-  const [isPlaying, setIsPlaying] = React.useState(false);
-  const audioRef = React.useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  React.useEffect(() => {
-    return () => {
-      audioRef.current?.pause();
-      audioRef.current = null;
-    };
-  }, [src]);
-
-  function handleToggle() {
-    if (isPlaying && audioRef.current) {
+  const stopPlayback = () => {
+    if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
-      setIsPlaying(false);
+      audioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setPlaying(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  const speakFallback = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !speechText) {
+      setPlaying(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(speechText);
+    utterance.lang = 'bn-BD';
+    utterance.rate = 0.85;
+    utterance.onend = () => setPlaying(false);
+    utterance.onerror = () => setPlaying(false);
+    setPlaying(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const handleToggle = () => {
+    if (playing) {
+      stopPlayback();
       return;
     }
 
-    audioRef.current?.pause();
-    const audio = new Audio(src);
-    audioRef.current = audio;
+    if (src) {
+      const audio = new Audio(src);
+      audioRef.current = audio;
+      audio.onended = () => setPlaying(false);
+      audio.onerror = () => {
+        audioRef.current = null;
+        speakFallback();
+      };
+      setPlaying(true);
+      audio.play().catch(() => {
+        audioRef.current = null;
+        speakFallback();
+      });
+      return;
+    }
 
-    audio.onended = () => setIsPlaying(false);
-    audio.onerror = () => setIsPlaying(false);
-
-    setIsPlaying(true);
-    audio.play().catch(() => setIsPlaying(false));
-  }
+    speakFallback();
+  };
 
   return (
     <Button
       type="button"
-      variant="outline"
+      variant={variant}
       size={size}
       onClick={handleToggle}
-      aria-pressed={isPlaying}
+      aria-pressed={playing}
       className={className}
     >
-      {isPlaying ? (
+      {playing ? (
         <Square data-icon="inline-start" aria-hidden="true" />
       ) : (
         <Volume2 data-icon="inline-start" aria-hidden="true" />
       )}
-      <span>{isPlaying ? playingLabel : label}</span>
+      <span>{playing && stopLabel ? stopLabel : label}</span>
     </Button>
   );
 }
