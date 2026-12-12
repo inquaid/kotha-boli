@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Square, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { lookupStaticTtsAudio } from '@/data/static-tts-manifest';
 
 const ASR_API_BASE = (
   import.meta.env.PUBLIC_ASR_API_URL || 'http://localhost:8000'
@@ -73,8 +74,12 @@ export function AudioCueButton({
     window.speechSynthesis.speak(utterance);
   };
 
-  const playUrl = (url: string, onFail: () => void) => {
+  const playUrl = (url: string, playbackRate: number, onFail: () => void) => {
     const audio = new Audio(url);
+    audio.playbackRate = playbackRate;
+    if ('preservesPitch' in audio) {
+      audio.preservesPitch = true;
+    }
     audioRef.current = audio;
     audio.onended = () => setPlaying(false);
     audio.onerror = () => {
@@ -98,19 +103,29 @@ export function AudioCueButton({
     const cleanText = speechText?.trim();
 
     if (cleanText) {
-      const ttsUrl = `${ASR_API_BASE}/api/tts?text=${encodeURIComponent(cleanText)}&rate=${encodeURIComponent(speechRate)}`;
-      playUrl(ttsUrl, () => {
-        if (src && !isSlowRequested) {
-          playUrl(src, speakSynthesisFallback);
-        } else {
-          speakSynthesisFallback();
-        }
-      });
+      const staticMatch = lookupStaticTtsAudio(cleanText, speechRate);
+      const tryLiveTts = () => {
+        const ttsUrl = `${ASR_API_BASE}/api/tts?text=${encodeURIComponent(cleanText)}&rate=${encodeURIComponent(speechRate)}`;
+        playUrl(ttsUrl, 1.0, () => {
+          if (src && !isSlowRequested) {
+            playUrl(src, 1.0, speakSynthesisFallback);
+          } else {
+            speakSynthesisFallback();
+          }
+        });
+      };
+
+      if (staticMatch) {
+        playUrl(staticMatch.url, staticMatch.playbackRate, tryLiveTts);
+        return;
+      }
+
+      tryLiveTts();
       return;
     }
 
     if (src) {
-      playUrl(src, speakSynthesisFallback);
+      playUrl(src, 1.0, speakSynthesisFallback);
       return;
     }
 

@@ -81,6 +81,8 @@
   "mouth.playBtn": "Play",
   "mouth.pauseBtn": "Pause",
   "mouth.breathCue": "Breath release shown",
+  "mouth.fricativeCue": "Steady fricative airflow",
+  "mouth.roundedCue": "Rounded lip aperture",
   "mouth.phase.prepare": "Prepare",
   "mouth.phase.contact": "Contact / Close",
   "mouth.phase.release": "Release",

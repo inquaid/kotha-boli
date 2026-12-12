@@ -27,6 +27,8 @@ interface RigGeometry {
   lowerLipDy: number;
   velumOpen: boolean;
   hasBreathPuff: boolean;
+  hasFricativeStream?: boolean;
+  lipsRounded?: boolean;
   contactDot: { cx: number; cy: number; labelBn: string; labelEn: string };
 }
 
@@ -87,29 +89,87 @@ const RIG_GEOMETRY: Record<ArticulationRigId, RigGeometry> = {
     hasBreathPuff: false,
     contactDot: { cx: 105, cy: 109, labelBn: 'মাড়ি + নাক', labelEn: 'Ridge + nasal' },
   },
-  retroflex: {
+  alveolar_fricative: {
+    tongueRest: 'M 102 156 Q 146 148 195 148 Q 222 152 225 186 L 106 186 Z',
+    tongueActive: 'M 100 120 Q 138 126 190 144 Q 222 150 225 186 L 106 186 Z',
+    lowerLipDy: -4,
+    velumOpen: false,
+    hasBreathPuff: false,
+    hasFricativeStream: true,
+    contactDot: { cx: 105, cy: 115, labelBn: 'সরু শিস ফাঁক', labelEn: 'Narrow groove' },
+  },
+  retroflex_oral: {
+    tongueRest: 'M 102 156 Q 146 148 195 148 Q 222 152 225 186 L 106 186 Z',
+    tongueActive: 'M 134 100 Q 124 128 188 142 Q 222 148 225 186 L 106 186 Z',
+    lowerLipDy: -2,
+    velumOpen: false,
+    hasBreathPuff: false,
+    contactDot: { cx: 132, cy: 98, labelBn: 'উল্টো জিভ', labelEn: 'Hard palate' },
+  },
+  retroflex_aspirated: {
     tongueRest: 'M 102 156 Q 146 148 195 148 Q 222 152 225 186 L 106 186 Z',
     tongueActive: 'M 134 100 Q 124 128 188 142 Q 222 148 225 186 L 106 186 Z',
     lowerLipDy: -2,
     velumOpen: false,
     hasBreathPuff: true,
-    contactDot: { cx: 132, cy: 98, labelBn: 'উল্টো জিভ', labelEn: 'Hard palate' },
+    contactDot: { cx: 132, cy: 98, labelBn: 'উল্টো জিভ + শ্বাস', labelEn: 'Retroflex + breath' },
   },
-  velar: {
+  velar_oral: {
+    tongueRest: 'M 102 156 Q 146 148 195 148 Q 222 152 225 186 L 106 186 Z',
+    tongueActive: 'M 104 162 Q 158 148 194 98 Q 220 120 225 186 L 106 186 Z',
+    lowerLipDy: 0,
+    velumOpen: false,
+    hasBreathPuff: false,
+    contactDot: { cx: 192, cy: 96, labelBn: 'নরম তালু', labelEn: 'Soft palate' },
+  },
+  velar_aspirated: {
     tongueRest: 'M 102 156 Q 146 148 195 148 Q 222 152 225 186 L 106 186 Z',
     tongueActive: 'M 104 162 Q 158 148 194 98 Q 220 120 225 186 L 106 186 Z',
     lowerLipDy: 0,
     velumOpen: false,
     hasBreathPuff: true,
-    contactDot: { cx: 192, cy: 96, labelBn: 'নরম তালু', labelEn: 'Soft palate' },
+    contactDot: { cx: 192, cy: 96, labelBn: 'নরম তালু + শ্বাস', labelEn: 'Velar + breath' },
   },
-  palatal_open: {
+  palatal_oral: {
     tongueRest: 'M 102 158 Q 148 150 195 150 Q 222 154 225 186 L 106 186 Z',
-    tongueActive: 'M 106 146 Q 154 112 194 134 Q 222 148 225 186 L 106 186 Z',
-    lowerLipDy: 4,
+    tongueActive: 'M 104 142 Q 152 96 192 132 Q 222 148 225 186 L 106 186 Z',
+    lowerLipDy: -1,
+    velumOpen: false,
+    hasBreathPuff: false,
+    contactDot: { cx: 152, cy: 98, labelBn: 'শক্ত তালু', labelEn: 'Hard palate' },
+  },
+  palatal_aspirated: {
+    tongueRest: 'M 102 158 Q 148 150 195 150 Q 222 154 225 186 L 106 186 Z',
+    tongueActive: 'M 104 142 Q 152 96 192 132 Q 222 148 225 186 L 106 186 Z',
+    lowerLipDy: -1,
     velumOpen: false,
     hasBreathPuff: true,
-    contactDot: { cx: 154, cy: 108, labelBn: 'খোলা প্রবাহ', labelEn: 'Open palate' },
+    contactDot: { cx: 152, cy: 98, labelBn: 'তালু + শ্বাস', labelEn: 'Palatal + breath' },
+  },
+  glottal_open: {
+    tongueRest: 'M 102 162 Q 148 156 196 156 Q 222 158 225 186 L 106 186 Z',
+    tongueActive: 'M 104 164 Q 150 158 196 158 Q 222 160 225 186 L 106 186 Z',
+    lowerLipDy: 6,
+    velumOpen: false,
+    hasBreathPuff: true,
+    contactDot: { cx: 232, cy: 184, labelBn: 'কণ্ঠ + শ্বাস', labelEn: 'Glottis + breath' },
+  },
+  vowel_open: {
+    tongueRest: 'M 102 160 Q 148 154 195 154 Q 222 158 225 186 L 106 186 Z',
+    tongueActive: 'M 102 168 Q 148 164 196 160 Q 222 162 225 186 L 106 186 Z',
+    lowerLipDy: 10,
+    velumOpen: false,
+    hasBreathPuff: false,
+    contactDot: { cx: 146, cy: 162, labelBn: 'খোলা চোয়াল', labelEn: 'Open jaw' },
+  },
+  vowel_rounded: {
+    tongueRest: 'M 102 158 Q 148 150 195 150 Q 222 154 225 186 L 106 186 Z',
+    tongueActive: 'M 108 160 Q 156 146 194 128 Q 220 140 225 186 L 106 186 Z',
+    lowerLipDy: -6,
+    velumOpen: false,
+    hasBreathPuff: false,
+    lipsRounded: true,
+    contactDot: { cx: 56, cy: 127, labelBn: 'গোল ঠোঁট', labelEn: 'Rounded lips' },
   },
 };
 
@@ -160,12 +220,13 @@ export function MouthAnimationGuide({
     return () => window.clearInterval(timer);
   }, [playing, slowMode, rig]);
 
-  const geom = RIG_GEOMETRY[rig];
+  const geom = RIG_GEOMETRY[rig] ?? RIG_GEOMETRY.vowel_open;
   const isContact = phase === 'contact';
   const isRelease = phase === 'release';
-  const showBreath =
-    isRelease && (geom.hasBreathPuff || phonation === 'breathy');
+  const showBreath = isRelease && (geom.hasBreathPuff || phonation === 'breathy');
+  const showFricative = Boolean(geom.hasFricativeStream && (isContact || isRelease));
   const showNasal = geom.velumOpen && (isContact || isRelease);
+  const lipRoundDx = geom.lipsRounded && (isContact || isRelease) ? -6 : 0;
 
   const phonationLabel =
     phonation === 'breathy'
@@ -259,7 +320,11 @@ export function MouthAnimationGuide({
             {/* Nasal cavity */}
             <path
               d="M 88 68 Q 146 34 218 56 Q 232 64 232 86 L 210 88 Q 158 70 98 84 Z"
-              fill={showNasal ? 'color-mix(in oklch, var(--primary) 22%, transparent)' : 'var(--muted)'}
+              fill={
+                showNasal
+                  ? 'color-mix(in oklch, var(--primary) 22%, transparent)'
+                  : 'var(--muted)'
+              }
               stroke="var(--border)"
               strokeWidth="1.5"
               style={transitionStyle}
@@ -295,15 +360,17 @@ export function MouthAnimationGuide({
               style={transitionStyle}
             />
 
-            {/* Distinct Upper Lip */}
-            <path
-              d="M 52 106 Q 68 102 78 114 Q 70 120 56 116 Z"
-              fill="color-mix(in oklch, var(--primary) 30%, var(--card))"
-              stroke="var(--foreground)"
-              strokeWidth="1.5"
-            />
+            {/* Distinct Upper Lip (protrudes slightly for rounded vowels) */}
+            <g transform={`translate(${lipRoundDx}, 0)`} style={transitionStyle}>
+              <path
+                d="M 52 106 Q 68 102 78 114 Q 70 120 56 116 Z"
+                fill="color-mix(in oklch, var(--primary) 30%, var(--card))"
+                stroke="var(--foreground)"
+                strokeWidth="1.5"
+              />
+            </g>
 
-            {/* Distinct Upper Front Incisors (separates Dental from Alveolar) */}
+            {/* Distinct Upper Front Incisors */}
             <rect
               x="81"
               y="112"
@@ -317,7 +384,7 @@ export function MouthAnimationGuide({
 
             {/* Active Movable Lower Lip & Jaw */}
             <g
-              transform={`translate(0, ${isContact ? geom.lowerLipDy : isRelease ? 4 : 0})`}
+              transform={`translate(${lipRoundDx}, ${isContact ? geom.lowerLipDy : isRelease ? Math.max(4, geom.lowerLipDy * 0.5) : 0})`}
               style={transitionStyle}
             >
               <path
@@ -338,6 +405,21 @@ export function MouthAnimationGuide({
               />
             </g>
 
+            {/* Rounded Lip Aperture Ring (for উ / ও) */}
+            {geom.lipsRounded && (isContact || isRelease) ? (
+              <ellipse
+                cx="49"
+                cy="127"
+                rx="6"
+                ry="9"
+                fill="none"
+                stroke="var(--primary)"
+                strokeWidth="2"
+                strokeDasharray="3 2"
+                style={transitionStyle}
+              />
+            ) : null}
+
             {/* Active Tongue Contour */}
             <path
               d={isContact ? geom.tongueActive : geom.tongueRest}
@@ -348,7 +430,7 @@ export function MouthAnimationGuide({
               style={transitionStyle}
             />
 
-            {/* Target Contact Point Highlight */}
+            {/* Target Contact / Focus Point Highlight */}
             <circle
               cx={geom.contactDot.cx}
               cy={geom.contactDot.cy}
@@ -369,7 +451,30 @@ export function MouthAnimationGuide({
               />
             ) : null}
 
-            {/* Animated Aspiration / Breathy Release Waves Exiting Lips */}
+            {/* Steady Sibilant Fricative Airflow Stream (for স / শ / ষ) */}
+            {showFricative ? (
+              <g>
+                <path
+                  d="M 108 115 Q 84 118 54 123 Q 36 126 16 124"
+                  fill="none"
+                  stroke="var(--primary)"
+                  strokeWidth="2.4"
+                  strokeDasharray="4 3"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 102 121 Q 78 125 50 129 Q 34 132 18 131"
+                  fill="none"
+                  stroke="var(--primary)"
+                  strokeWidth="1.8"
+                  strokeDasharray="3 3"
+                  strokeLinecap="round"
+                  opacity="0.75"
+                />
+              </g>
+            ) : null}
+
+            {/* Animated Aspiration / Breathy Release Waves (ONLY Aspirated / হ) */}
             {showBreath ? (
               <g>
                 <path
@@ -441,7 +546,13 @@ export function MouthAnimationGuide({
             <text x="148" y="79" fill="var(--muted-foreground)" fontSize="9.5">
               {locale === 'bn' ? 'তালু' : 'Palate'}
             </text>
-            <text x="146" y="176" fill="var(--foreground)" fontSize="10" fontWeight="600">
+            <text
+              x="146"
+              y="176"
+              fill="var(--foreground)"
+              fontSize="10"
+              fontWeight="600"
+            >
               {locale === 'bn' ? 'জিভ' : 'Tongue'}
             </text>
             <text x="198" y="220" fill="var(--muted-foreground)" fontSize="9.5">
@@ -471,6 +582,16 @@ export function MouthAnimationGuide({
             {geom.hasBreathPuff || phonation === 'breathy' ? (
               <span className="rounded-md bg-cue-surface px-2 py-0.5 text-cue-foreground">
                 {translate(locale, 'mouth.breathCue')}
+              </span>
+            ) : null}
+            {geom.hasFricativeStream ? (
+              <span className="rounded-md bg-primary/10 px-2 py-0.5 text-primary">
+                {translate(locale, 'mouth.fricativeCue')}
+              </span>
+            ) : null}
+            {geom.lipsRounded ? (
+              <span className="rounded-md bg-primary/10 px-2 py-0.5 text-primary">
+                {translate(locale, 'mouth.roundedCue')}
               </span>
             ) : null}
           </div>

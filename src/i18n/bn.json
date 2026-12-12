@@ -81,6 +81,8 @@
   "mouth.playBtn": "চালু করুন",
   "mouth.pauseBtn": "থামান",
   "mouth.breathCue": "শ্বাস ছাড়া দৃশ্যমান",
+  "mouth.fricativeCue": "মসৃণ শিস প্রবাহ",
+  "mouth.roundedCue": "গোল ঠোঁটের আকার",
   "mouth.phase.prepare": "প্রস্তুতি",
   "mouth.phase.contact": "স্পর্শ / বন্ধ",
   "mouth.phase.release": "উচ্চারণ ও ছাড়া",

@@ -21,9 +21,16 @@ export type ArticulationRigId =
   | 'dental_aspirated'
   | 'alveolar_liquid'
   | 'alveolar_nasal'
-  | 'retroflex'
-  | 'velar'
-  | 'palatal_open';
+  | 'alveolar_fricative'
+  | 'retroflex_oral'
+  | 'retroflex_aspirated'
+  | 'velar_oral'
+  | 'velar_aspirated'
+  | 'palatal_oral'
+  | 'palatal_aspirated'
+  | 'glottal_open'
+  | 'vowel_open'
+  | 'vowel_rounded';
 
 export type PhonationType = 'voiceless' | 'modal' | 'breathy' | 'nasal';
 

@@ -400,7 +400,7 @@ export function PracticeSessionView({
                     </span>
                     <AudioCueButton
                       speechText={currentStep.contrastText}
-                      speechRate="-15%"
+                      speechRate="-10%"
                       label={translate(locale, 'session.listenCue')}
                       stopLabel={translate(locale, 'session.stopCue')}
                       size="sm"
@@ -416,7 +416,7 @@ export function PracticeSessionView({
                     <AudioCueButton
                       src={currentStep.audioSrc}
                       speechText={currentStep.syllable}
-                      speechRate="-15%"
+                      speechRate="-10%"
                       label={translate(locale, 'session.listenCue')}
                       stopLabel={translate(locale, 'session.stopCue')}
                       variant="default"

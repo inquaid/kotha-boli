@@ -1,22 +1,33 @@
-"""Disk-cached Bangladeshi Bangla neural TTS powered by edge-tts."""
+"""Disk-cached Bangladeshi Bangla neural TTS powered by edge-tts with retry resilience."""
 
+import asyncio
 import hashlib
 import os
 from pathlib import Path
 import re
+import unicodedata
 
 import edge_tts
 
 DEFAULT_VOICE = "bn-BD-NabanitaNeural"
-ALLOWED_VOICES = frozenset({"bn-BD-NabanitaNeural", "bn-BD-PradeepNeural"})
+FALLBACK_VOICE = "bn-BD-PradeepNeural"
+ALLOWED_VOICES = frozenset({DEFAULT_VOICE, FALLBACK_VOICE})
 RATE_RE = re.compile(r"^[+-]\d{1,2}%$")
 MAX_TEXT_LEN = 120
+MAX_ATTEMPTS = 4
+ATTEMPT_TIMEOUT_S = 8.0
 
 
 def _cache_dir() -> Path:
     path = Path(os.getenv("TTS_CACHE_DIR", "/tmp/kotha_tts"))
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def sanitize_tts_text(text: str) -> str:
+    """Normalize Bangla Unicode and convert UI flow arrows into natural spoken pauses."""
+    normalized = unicodedata.normalize("NFC", text).replace("→", ", ")
+    return " ".join(normalized.strip().split())
 
 
 def _sanitize_rate(rate: str) -> str:
@@ -28,13 +39,31 @@ def _sanitize_rate(rate: str) -> str:
     return f"{clamped:+d}%"
 
 
+async def _synthesize_once(
+    text: str,
+    voice: str,
+    rate: str,
+    tmp_file: Path,
+) -> bytes:
+    communicate = edge_tts.Communicate(
+        text=text,
+        voice=voice,
+        rate=rate,
+    )
+    await asyncio.wait_for(communicate.save(str(tmp_file)), timeout=ATTEMPT_TIMEOUT_S)
+    if not tmp_file.exists() or tmp_file.stat().st_size < 512:
+        tmp_file.unlink(missing_ok=True)
+        raise RuntimeError("TTS synthesis returned empty or truncated audio.")
+    return tmp_file.read_bytes()
+
+
 async def synthesize_bangla_mp3(
     text: str,
     rate: str = "-10%",
     voice: str = DEFAULT_VOICE,
 ) -> bytes:
-    """Synthesize Bangla MP3 audio with persistent SHA-256 disk caching."""
-    cleaned_text = " ".join(text.strip().split())
+    """Synthesize Bangla MP3 audio with persistent SHA-256 disk caching and backoff retries."""
+    cleaned_text = sanitize_tts_text(text)
     if not cleaned_text or len(cleaned_text) > MAX_TEXT_LEN:
         raise ValueError(f"TTS text must be between 1 and {MAX_TEXT_LEN} characters.")
 
@@ -46,19 +75,30 @@ async def synthesize_bangla_mp3(
     ).hexdigest()
     target_file = _cache_dir() / f"{cache_key}.mp3"
 
-    if target_file.exists() and target_file.stat().st_size > 256:
+    if target_file.exists() and target_file.stat().st_size >= 512:
         return target_file.read_bytes()
 
-    communicate = edge_tts.Communicate(
-        text=cleaned_text,
-        voice=safe_voice,
-        rate=safe_rate,
-    )
-    tmp_file = target_file.with_suffix(".tmp")
-    await communicate.save(str(tmp_file))
-    if not tmp_file.exists() or tmp_file.stat().st_size < 128:
-        tmp_file.unlink(missing_ok=True)
-        raise RuntimeError("TTS synthesis returned empty audio.")
+    last_error: Exception | None = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        active_voice = (
+            FALLBACK_VOICE
+            if attempt == MAX_ATTEMPTS and safe_voice == DEFAULT_VOICE
+            else safe_voice
+        )
+        tmp_file = target_file.with_suffix(f".tmp.{attempt}")
+        try:
+            data = await _synthesize_once(
+                text=cleaned_text,
+                voice=active_voice,
+                rate=safe_rate,
+                tmp_file=tmp_file,
+            )
+            tmp_file.replace(target_file)
+            return data
+        except Exception as exc:
+            tmp_file.unlink(missing_ok=True)
+            last_error = exc
+            if attempt < MAX_ATTEMPTS:
+                await asyncio.sleep(0.6 * attempt)
 
-    tmp_file.replace(target_file)
-    return target_file.read_bytes()
+    raise RuntimeError(f"Edge TTS failed after {MAX_ATTEMPTS} attempts: {last_error}")

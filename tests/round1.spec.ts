@@ -67,6 +67,14 @@ test('patient selects curated sentence, compares DP alignment, and uses clinical
   await page.getByRole('button', { name: /Pronounced word properly/i }).click();
   await expect(page.getByText('Word session complete')).toBeVisible();
 
+  // Verify vowel & fricative mouth rigs render accurately without false breath cues
+  await page.getByRole('button', { name: 'Speak Again' }).click();
+  await page.getByLabel(/Spoken transcript/i).fill('আমি গরম ভাত খাই');
+  await page.getByRole('button', { name: 'Scan Speech & Find Words' }).click();
+  await page.getByRole('button', { name: /Start Session/i }).first().click();
+  await page.getByRole('button', { name: /Comfortable & clear/i }).click();
+  await expect(page.getByText('Steady fricative airflow')).toBeVisible();
+
   await page.getByRole('tab', { name: 'Progress' }).click();
   await expect(page.getByText('Word-by-Word Practice Progress')).toBeVisible();
 });

@@ -677,7 +677,7 @@ const SEED_ANALYSIS = analyzeUtterance({
 });
 
 export const INITIAL_APP_STATE: KothaBoliAppState = {
-  version: 6,
+  version: 7,
   activePatientId: 'pat-karim',
   patients: SEED_PATIENTS,
   recordings: [SEED_ANALYSIS.recording],
