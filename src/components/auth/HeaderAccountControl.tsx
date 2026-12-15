@@ -4,7 +4,6 @@ import { toast } from 'sonner';
 import { LoginModal } from '@/components/auth/LoginModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Toaster } from '@/components/ui/sonner';
 import { translate } from '@/i18n';
 import { fetchCurrentSession } from '@/lib/api-client';
 import {
@@ -141,8 +140,6 @@ export function HeaderAccountControl({
         hintMessage={hintMessage}
         onAuthenticated={(next) => setUser(next.auth.user)}
       />
-
-      <Toaster position="bottom-right" />
     </>
   );
 }

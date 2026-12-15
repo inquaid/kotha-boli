@@ -1,6 +1,7 @@
 ---
 import '@/styles/global.css';
 import { HeaderAccountControl } from '@/components/auth/HeaderAccountControl';
+import { Toaster } from '@/components/ui/sonner';
 
 interface Props {
   title: string;
@@ -130,6 +131,8 @@ const schemaGraph = {
         <p>Non-diagnostic guided speech practice</p>
       </div>
     </footer>
+
+    <Toaster position="bottom-right" client:load />
 
     <script is:inline>
       if ('serviceWorker' in navigator) {

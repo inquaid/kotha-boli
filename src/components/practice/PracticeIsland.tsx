@@ -203,7 +203,7 @@ export function PracticeIsland() {
     (w) => !w.mastered && w.id !== selectedWord?.id,
   );
 
-  const isPatientLockedToAccount = appState.auth.user?.role === 'patient';
+  const canSwitchPatients = appState.auth.user?.role === 'therapist';
   const isSubActive =
     appState.subscription.status === 'active' &&
     appState.subscription.sessionsRemaining > 0;
@@ -386,11 +386,7 @@ export function PracticeIsland() {
             <Badge variant="secondary" className="text-xs">
               {translate(locale, 'app.patientBadge')}
             </Badge>
-            {isPatientLockedToAccount ? (
-              <span className="font-bengali text-sm font-semibold text-foreground">
-                {locale === 'bn' ? activePatient.nameBn : activePatient.name}
-              </span>
-            ) : (
+            {canSwitchPatients ? (
               <Select
                 value={activePatient.id}
                 onValueChange={handlePatientChange}
@@ -413,6 +409,14 @@ export function PracticeIsland() {
                   ))}
                 </SelectContent>
               </Select>
+            ) : (
+              <span className="font-bengali text-sm font-semibold text-foreground">
+                {appState.auth.user
+                  ? locale === 'bn'
+                    ? activePatient.nameBn
+                    : activePatient.name
+                  : translate(locale, 'auth.guestMode')}
+              </span>
             )}
           </div>
 
