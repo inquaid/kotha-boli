@@ -8,7 +8,6 @@ import {
   Lock,
   Mic,
   MicOff,
-  RotateCcw,
   Sparkles,
   Wand2,
 } from 'lucide-react';
@@ -32,12 +31,10 @@ import {
 } from '@/components/ui/select';
 import { PaymentStatusNotice } from '@/components/billing/PaymentStatusNotice';
 import { AudioCueButton } from '@/components/practice/AudioCueButton';
-import {
-  DEFAULT_PROMPT_SENTENCES,
-  SAMPLE_SPEECH_PRESETS,
-} from '@/data/speech-demo-data';
+import { DEFAULT_PROMPT_SENTENCES } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
 import { ASR_API_BASE } from '@/lib/api-client';
+import { loadAppState } from '@/lib/demo-store';
 import type {
   Locale,
   MispronouncedWordItem,
@@ -80,7 +77,6 @@ interface SpeakFirstPanelProps {
     promptText?: string;
   }) => void | Promise<void>;
   onSelectWord: (wordId: string) => void;
-  onResetDemo: () => void;
 }
 
 export function SpeakFirstPanel({
@@ -94,16 +90,13 @@ export function SpeakFirstPanel({
   onRefreshBillingStatus,
   onAnalyzeSpeech,
   onSelectWord,
-  onResetDemo,
 }: SpeakFirstPanelProps) {
   const [mode, setMode] = useState<SpeechInputMode>('prompted');
   const [promptIndex, setPromptIndex] = useState(0);
   const [desiredSentence, setDesiredSentence] = useState(
     DEFAULT_PROMPT_SENTENCES[0]?.text ?? '',
   );
-  const [spokenText, setSpokenText] = useState(
-    SAMPLE_SPEECH_PRESETS[0]?.spokenText ?? '',
-  );
+  const [spokenText, setSpokenText] = useState('');
   const [isListening, setIsListening] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [micWarning, setMicWarning] = useState<string | null>(null);
@@ -145,20 +138,6 @@ export function SpeakFirstPanel({
     setDesiredSentence(DEFAULT_PROMPT_SENTENCES[idx]!.text);
   };
 
-  const handleApplyPreset = (presetId: string) => {
-    const preset = SAMPLE_SPEECH_PRESETS.find((item) => item.id === presetId);
-    if (!preset) return;
-    setMode('prompted');
-    setDesiredSentence(preset.promptText);
-    setSpokenText(preset.spokenText);
-    const matchedPromptIdx = DEFAULT_PROMPT_SENTENCES.findIndex(
-      (p) => p.text === preset.promptText,
-    );
-    if (matchedPromptIdx >= 0) {
-      setPromptIndex(matchedPromptIdx);
-    }
-  };
-
   const uploadAndTranscribe = async (audioBlob: Blob, mimeType: string) => {
     setIsTranscribing(true);
     setMicWarning(null);
@@ -172,8 +151,10 @@ export function SpeakFirstPanel({
       const formData = new FormData();
       formData.append('file', audioBlob, `recording.${ext}`);
 
+      const token = loadAppState().auth.token;
       const response = await fetch(`${ASR_API_BASE}/api/transcribe`, {
         method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: formData,
       });
 
@@ -283,16 +264,6 @@ export function SpeakFirstPanel({
       spokenText: spokenText.trim(),
       promptText: cleanedDesired,
     });
-  };
-
-  const handleReset = () => {
-    setMode('prompted');
-    setPromptIndex(0);
-    setDesiredSentence(DEFAULT_PROMPT_SENTENCES[0]?.text ?? '');
-    setSpokenText(SAMPLE_SPEECH_PRESETS[0]?.spokenText ?? '');
-    setMicWarning(null);
-    setAsrMeta(null);
-    onResetDemo();
   };
 
   return (
@@ -476,23 +447,6 @@ export function SpeakFirstPanel({
                         : translate(locale, 'speak.micIdle')}
                   </span>
                 </Button>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs text-muted-foreground">
-                    {translate(locale, 'speak.presetsLabel')}:
-                  </span>
-                  {SAMPLE_SPEECH_PRESETS.map((preset) => (
-                    <Button
-                      key={preset.id}
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() => handleApplyPreset(preset.id)}
-                    >
-                      {locale === 'bn' ? preset.labelBn : preset.labelEn}
-                    </Button>
-                  ))}
-                </div>
               </div>
 
               {micWarning ? (
@@ -521,6 +475,7 @@ export function SpeakFirstPanel({
                 <textarea
                   id="spoken-transcript-input"
                   rows={3}
+                  autoComplete="off"
                   value={spokenText}
                   onChange={(e) => setSpokenText(e.target.value)}
                   placeholder={translate(locale, 'speak.spokenPlaceholder')}
@@ -532,15 +487,6 @@ export function SpeakFirstPanel({
                 <Button type="submit" size="lg" className="btn-tactile">
                   <Wand2 data-icon="inline-start" aria-hidden="true" />
                   <span>{translate(locale, 'speak.analyzeBtn')}</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleReset}
-                >
-                  <RotateCcw data-icon="inline-start" aria-hidden="true" />
-                  <span>{translate(locale, 'speak.resetDemoBtn')}</span>
                 </Button>
               </div>
             </form>

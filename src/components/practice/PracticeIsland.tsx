@@ -49,7 +49,6 @@ import {
   APP_STATE_EVENT,
   applyAuthenticatedSession,
   loadAppState,
-  resetAppState,
   saveAppState,
 } from '@/lib/demo-store';
 import type {
@@ -389,30 +388,6 @@ export function PracticeIsland() {
     void consumeWordSessionIfNeeded(updatedWord.id, nextState);
   };
 
-  const handleResetDemo = () => {
-    const fresh = resetAppState();
-    const preserved: KothaBoliAppState = {
-      ...fresh,
-      activePatientId: appState.activePatientId,
-      patients: appState.patients.some((p) => p.id === appState.activePatientId)
-        ? fresh.patients.length > 0
-          ? appState.patients
-          : fresh.patients
-        : fresh.patients,
-      auth: appState.auth,
-      diagnosis: appState.diagnosis,
-      subscription: appState.subscription,
-      consumedSessionKeys: appState.consumedSessionKeys,
-      reviews: appState.reviews,
-    };
-    updateState(preserved);
-    const firstWord = preserved.words.find(
-      (w) => w.patientId === preserved.activePatientId,
-    );
-    setSelectedWordId(firstWord?.id);
-    setActiveTab('speak');
-  };
-
   const toggleLocale = () => {
     const nextLocale: Locale = locale === 'bn' ? 'en' : 'bn';
     setLocale(nextLocale);
@@ -706,7 +681,6 @@ export function PracticeIsland() {
             onRefreshBillingStatus={() => void handleRefreshBillingStatus()}
             onAnalyzeSpeech={handleAnalyzeSpeech}
             onSelectWord={handleSelectWord}
-            onResetDemo={handleResetDemo}
           />
         </TabsContent>
 

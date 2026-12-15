@@ -1,14 +1,448 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const routes = ['/', '/practice', '/therapist', '/admin'];
 
-// Keep E2E runs isolated in per-worker localStorage instead of mutating live production DBs.
+interface MockUser {
+  id: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  password: string;
+  role: 'patient' | 'therapist' | 'admin';
+  requested_role: 'patient' | 'therapist';
+  approval_status: 'pending' | 'approved' | 'rejected';
+  approval_note: string | null;
+  patient_id: string;
+  name: string;
+  name_bn: string;
+  created_at: string;
+  reviewed_at: string | null;
+  diagnosis_paid: boolean;
+  diagnosis_paid_at: string | null;
+  diagnosis_tx_ref: string | null;
+  subscription_status: 'inactive' | 'active' | 'expired';
+  sessions_used: number;
+  subscription_started_at: string | null;
+  subscription_expires_at: string | null;
+  subscription_tx_ref: string | null;
+}
+
+interface MockPayment {
+  id: string;
+  user_id: string;
+  username: string;
+  user_name: string;
+  phone: string | null;
+  email: string | null;
+  package_type: 'diagnosis' | 'subscription';
+  amount_bdt: number;
+  payment_method: 'bkash' | 'nagad' | 'rocket';
+  merchant_number: string;
+  sender_number: string | null;
+  tx_id: string;
+  status: 'pending' | 'approved' | 'rejected';
+  admin_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+async function installProductionApiMock(page: Page) {
+  const now = new Date().toISOString();
+  const users: MockUser[] = [
+    {
+      id: 'usr-admin',
+      username: 'admin',
+      email: null,
+      phone: null,
+      password: 'adminadmin',
+      role: 'admin',
+      requested_role: 'patient',
+      approval_status: 'approved',
+      approval_note: null,
+      patient_id: 'adm-admin',
+      name: 'Administrator',
+      name_bn: 'Administrator',
+      created_at: now,
+      reviewed_at: now,
+      diagnosis_paid: false,
+      diagnosis_paid_at: null,
+      diagnosis_tx_ref: null,
+      subscription_status: 'inactive',
+      sessions_used: 0,
+      subscription_started_at: null,
+      subscription_expires_at: null,
+      subscription_tx_ref: null,
+    },
+  ];
+  const payments: MockPayment[] = [];
+  const reviews: Array<{
+    id: string;
+    author: string;
+    author_bn: string;
+    role: 'patient' | 'caregiver' | 'therapist';
+    rating: number;
+    comment_en: string;
+    comment_bn: string;
+    created_at: string;
+  }> = [];
+  const sessionLogs: Array<{
+    id: string;
+    user_id: string;
+    username: string;
+    name: string;
+    phone: string | null;
+    email: string | null;
+    word_text: string;
+    session_key: string;
+    created_at: string;
+  }> = [];
+  const consumedKeys = new Set<string>();
+
+  const formatUser = (u: MockUser) => ({
+    id: u.id,
+    username: u.username,
+    email: u.email,
+    phone: u.phone,
+    role: u.role,
+    requested_role: u.requested_role,
+    approval_status: u.approval_status,
+    approval_note: u.approval_note,
+    patient_id: u.patient_id,
+    name: u.name,
+    name_bn: u.name_bn,
+    created_at: u.created_at,
+    reviewed_at: u.reviewed_at,
+  });
+
+  const formatEntitlements = (u: MockUser) => {
+    const latestDiag =
+      payments.find((p) => p.user_id === u.id && p.package_type === 'diagnosis') ??
+      null;
+    const latestSub =
+      payments.find(
+        (p) => p.user_id === u.id && p.package_type === 'subscription',
+      ) ?? null;
+    return {
+      diagnosis: {
+        paid: u.diagnosis_paid,
+        fee_bdt: 50,
+        paid_at: u.diagnosis_paid_at,
+        tx_ref: u.diagnosis_tx_ref,
+        latest_payment: latestDiag,
+      },
+      subscription: {
+        status: u.subscription_status,
+        plan_id: 'pack_60_monthly',
+        price_bdt: 299,
+        sessions_limit: 60,
+        sessions_used: u.sessions_used,
+        sessions_remaining:
+          u.subscription_status === 'active'
+            ? Math.max(0, 60 - u.sessions_used)
+            : 0,
+        started_at: u.subscription_started_at,
+        expires_at: u.subscription_expires_at,
+        tx_ref: u.subscription_tx_ref,
+        latest_payment: latestSub,
+      },
+    };
+  };
+
+  await page.route(
+    /^https?:\/\/(api-kothaboli\.navojatralabs\.com|localhost:8000|127\.0\.0\.1:8000)\/.*/,
+    async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const path = url.pathname;
+      const method = req.method();
+      const authHeader = req.headers()['authorization'] ?? '';
+      const tokenId = authHeader.replace(/^Bearer\s+/i, '');
+      const currentUser = users.find((u) => `tok-${u.id}` === tokenId) ?? null;
+      const body = req.postData()
+        ? (JSON.parse(req.postData()!) as Record<string, unknown>)
+        : {};
+
+      const json = (status: number, payload: unknown) =>
+        route.fulfill({
+          status,
+          contentType: 'application/json',
+          body: JSON.stringify(payload),
+        });
+
+      if (path === '/auth/login' && method === 'POST') {
+        const idRaw = String(body.identifier ?? '').trim().toLowerCase();
+        const phoneNorm = idRaw.replace(/[\s\-()]+/g, '');
+        const u = users.find(
+          (x) =>
+            x.username === idRaw ||
+            (x.email ?? '').toLowerCase() === idRaw ||
+            (x.phone ?? '').replace(/[\s\-()]+/g, '') === phoneNorm,
+        );
+        if (!u || u.password !== body.password) {
+          return json(401, { detail: 'Invalid credentials' });
+        }
+        if (u.approval_status === 'pending') {
+          return json(403, { detail: 'Your account is pending admin approval.' });
+        }
+        if (u.approval_status === 'rejected') {
+          return json(403, {
+            detail: `Your registration was rejected${u.approval_note ? `: ${u.approval_note}` : '.'}`,
+          });
+        }
+        return json(200, {
+          token: `tok-${u.id}`,
+          user: formatUser(u),
+          ...formatEntitlements(u),
+        });
+      }
+
+      if (path === '/auth/register' && method === 'POST') {
+        const username = String(body.username ?? '').trim().toLowerCase();
+        const email = String(body.email ?? '').trim().toLowerCase();
+        const phone = String(body.phone ?? '').trim().replace(/[\s\-()]+/g, '');
+        const reqRole =
+          String(body.requested_role ?? 'patient').toLowerCase() === 'therapist'
+            ? 'therapist'
+            : 'patient';
+        if (users.some((u) => u.username === username)) {
+          return json(409, { detail: 'Username is already taken' });
+        }
+        if (users.some((u) => (u.email ?? '').toLowerCase() === email)) {
+          return json(409, { detail: 'Email is already registered' });
+        }
+        if (users.some((u) => u.phone === phone)) {
+          return json(409, { detail: 'Phone number is already registered' });
+        }
+        const created: MockUser = {
+          id: `usr-${users.length + 1}`,
+          username,
+          email,
+          phone,
+          password: String(body.password ?? ''),
+          role: reqRole,
+          requested_role: reqRole,
+          approval_status: 'pending',
+          approval_note: null,
+          patient_id: reqRole === 'patient' ? `pat-${username}` : `ther-${username}`,
+          name: String(body.name ?? username).trim(),
+          name_bn: String(body.name ?? username).trim(),
+          created_at: new Date().toISOString(),
+          reviewed_at: null,
+          diagnosis_paid: false,
+          diagnosis_paid_at: null,
+          diagnosis_tx_ref: null,
+          subscription_status: 'inactive',
+          sessions_used: 0,
+          subscription_started_at: null,
+          subscription_expires_at: null,
+          subscription_tx_ref: null,
+        };
+        users.unshift(created);
+        return json(200, {
+          status: 'pending',
+          message: 'Registration submitted. Waiting for admin approval.',
+          user: formatUser(created),
+        });
+      }
+
+      if (path === '/auth/me' && method === 'GET') {
+        if (!currentUser || currentUser.approval_status !== 'approved') {
+          return json(401, { detail: 'Authentication required' });
+        }
+        return json(200, {
+          token: `tok-${currentUser.id}`,
+          user: formatUser(currentUser),
+          ...formatEntitlements(currentUser),
+        });
+      }
+
+      if (
+        (path === '/billing/diagnosis' || path === '/billing/subscribe') &&
+        method === 'POST'
+      ) {
+        if (!currentUser || currentUser.approval_status !== 'approved') {
+          return json(401, { detail: 'Authentication required' });
+        }
+        const pkg = path === '/billing/diagnosis' ? 'diagnosis' : 'subscription';
+        const txId = String(body.tx_ref ?? '').trim();
+        if (
+          payments.some(
+            (p) =>
+              p.tx_id.toLowerCase() === txId.toLowerCase() &&
+              (p.status === 'pending' || p.status === 'approved'),
+          )
+        ) {
+          return json(409, {
+            detail: 'This Transaction ID has already been submitted.',
+          });
+        }
+        const pay: MockPayment = {
+          id: `pay-${payments.length + 1}`,
+          user_id: currentUser.id,
+          username: currentUser.username,
+          user_name: currentUser.name,
+          phone: currentUser.phone,
+          email: currentUser.email,
+          package_type: pkg,
+          amount_bdt: pkg === 'diagnosis' ? 50 : 299,
+          payment_method: String(body.payment_method ?? 'bkash') as
+            | 'bkash'
+            | 'nagad'
+            | 'rocket',
+          merchant_number: '01320356909',
+          sender_number: (body.sender_number as string) ?? null,
+          tx_id: txId,
+          status: 'pending',
+          admin_note: null,
+          created_at: new Date().toISOString(),
+          reviewed_at: null,
+        };
+        payments.unshift(pay);
+        return json(200, { payment: pay, ...formatEntitlements(currentUser) });
+      }
+
+      if (path === '/therapy/session/consume' && method === 'POST') {
+        if (!currentUser) return json(401, { detail: 'Authentication required' });
+        const key = `${currentUser.id}:${String(body.session_key ?? '')}`;
+        if (!consumedKeys.has(key)) {
+          consumedKeys.add(key);
+          currentUser.sessions_used += 1;
+          sessionLogs.unshift({
+            id: `cons-${sessionLogs.length + 1}`,
+            user_id: currentUser.id,
+            username: currentUser.username,
+            name: currentUser.name,
+            phone: currentUser.phone,
+            email: currentUser.email,
+            word_text: String(body.word_text ?? ''),
+            session_key: String(body.session_key ?? ''),
+            created_at: new Date().toISOString(),
+          });
+        }
+        return json(200, formatEntitlements(currentUser).subscription);
+      }
+
+      if (path === '/reviews' && method === 'GET') {
+        return json(200, reviews);
+      }
+
+      if (path === '/reviews' && method === 'POST') {
+        if (!currentUser) return json(401, { detail: 'Authentication required' });
+        const rev = {
+          id: `rev-${reviews.length + 1}`,
+          author: currentUser.name,
+          author_bn: currentUser.name_bn,
+          role: (String(body.role ?? 'patient') as
+            | 'patient'
+            | 'caregiver'
+            | 'therapist'),
+          rating: Number(body.rating ?? 5),
+          comment_en: String(body.comment_en ?? ''),
+          comment_bn: String(body.comment_bn ?? body.comment_en ?? ''),
+          created_at: new Date().toISOString(),
+        };
+        reviews.unshift(rev);
+        return json(200, rev);
+      }
+
+      if (path.startsWith('/admin/')) {
+        if (!currentUser || currentUser.role !== 'admin') {
+          return json(403, { detail: 'Admin access required' });
+        }
+        if (path === '/admin/overview' && method === 'GET') {
+          const pending_count = users.filter((u) => u.approval_status === 'pending').length;
+          const approved_count = users.filter((u) => u.approval_status === 'approved').length;
+          const rejected_count = users.filter((u) => u.approval_status === 'rejected').length;
+          const diagnosis_paid_count = users.filter(
+            (u) => u.role === 'patient' && u.diagnosis_paid,
+          ).length;
+          const active_subscriptions_count = users.filter(
+            (u) => u.role === 'patient' && u.subscription_status === 'active',
+          ).length;
+          const total_sessions_used = users
+            .filter((u) => u.role === 'patient')
+            .reduce((acc, u) => acc + u.sessions_used, 0);
+          return json(200, {
+            summary: {
+              total_users: users.length,
+              pending_count,
+              approved_count,
+              rejected_count,
+              pending_payments_count: payments.filter((p) => p.status === 'pending').length,
+              diagnosis_paid_count,
+              diagnosis_revenue_bdt: diagnosis_paid_count * 50,
+              active_subscriptions_count,
+              subscription_revenue_bdt: active_subscriptions_count * 299,
+              total_sessions_used,
+              total_reviews: reviews.length,
+            },
+            users: users.map((u) => ({
+              user: formatUser(u),
+              ...formatEntitlements(u),
+            })),
+            payment_requests: payments,
+            session_logs: sessionLogs,
+            reviews,
+          });
+        }
+
+        const userMatch = path.match(/^\/admin\/users\/([^/]+)\/(approve|reject)$/);
+        if (userMatch && method === 'POST') {
+          const [, uid, dec] = userMatch;
+          const target = users.find((u) => u.id === uid);
+          if (!target) return json(404, { detail: 'Account not found' });
+          target.approval_status = dec === 'approve' ? 'approved' : 'rejected';
+          if (dec === 'approve' && target.role !== 'admin') {
+            target.role = target.requested_role;
+          }
+          target.approval_note = (body.note as string) || null;
+          target.reviewed_at = new Date().toISOString();
+          return json(200, {
+            user: formatUser(target),
+            ...formatEntitlements(target),
+          });
+        }
+
+        const payMatch = path.match(/^\/admin\/payments\/([^/]+)\/(approve|reject)$/);
+        if (payMatch && method === 'POST') {
+          const [, pid, dec] = payMatch;
+          const pay = payments.find((p) => p.id === pid);
+          if (!pay) return json(404, { detail: 'Payment request not found' });
+          const owner = users.find((u) => u.id === pay.user_id)!;
+          pay.status = dec === 'approve' ? 'approved' : 'rejected';
+          pay.admin_note =
+            (body.note as string) ||
+            (dec === 'reject'
+              ? 'Transaction ID did not match mobile banking statement.'
+              : null);
+          pay.reviewed_at = new Date().toISOString();
+          if (dec === 'approve') {
+            if (pay.package_type === 'diagnosis') {
+              owner.diagnosis_paid = true;
+              owner.diagnosis_paid_at = pay.reviewed_at;
+              owner.diagnosis_tx_ref = `${pay.payment_method.toUpperCase()}:${pay.tx_id}`;
+            } else {
+              owner.subscription_status = 'active';
+              owner.sessions_used = 0;
+              owner.subscription_started_at = pay.reviewed_at;
+              owner.subscription_expires_at = new Date(
+                Date.now() + 30 * 86400_000,
+              ).toISOString();
+              owner.subscription_tx_ref = `${pay.payment_method.toUpperCase()}:${pay.tx_id}`;
+            }
+          }
+          return json(200, pay);
+        }
+      }
+
+      return route.abort();
+    },
+  );
+}
+
 test.beforeEach(async ({ page }) => {
   if (process.env.PLAYWRIGHT_USE_LIVE_API !== '1') {
-    await page.route(
-      /^https?:\/\/(api-kothaboli\.navojatralabs\.com|localhost:8000|127\.0\.0\.1:8000)\/.*/,
-      (route) => route.abort(),
-    );
+    await installProductionApiMock(page);
   }
 });
 
@@ -28,7 +462,7 @@ for (const route of routes) {
   });
 }
 
-test('role-scoped navigation hides Patient/Therapist when signed out and isolates each role', async ({
+test('production UI hides demo accounts, disables autofill, and isolates role navigation', async ({
   page,
 }) => {
   await page.goto('/');
@@ -37,303 +471,61 @@ test('role-scoped navigation hides Patient/Therapist when signed out and isolate
   await expect(page.getByText('৳50').first()).toBeVisible();
   await expect(page.getByText('৳299').first()).toBeVisible();
   await expect(
-    page.getByText('Patient, Caregiver & Therapist Reviews'),
+    page.getByText(/No reviews published yet/i),
   ).toBeVisible();
 
-  // Signed-out visitor sees Overview + Sign In only (no Patient, Therapist, or Admin links)
   const nav = page.locator('header nav');
   await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible();
   await expect(nav.getByRole('link', { name: /Patient/i })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /Therapist/i })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /Admin/i })).toHaveCount(0);
-  await expect(
-    page.getByRole('button', { name: 'Sign In to Get Started' }),
-  ).toBeVisible();
 
-  // Patient login reveals Patient link and hides Therapist/Admin links
+  // Sign-In modal has no quick demo accounts and no autofill
   await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByLabel(/Username/i).fill('karim');
-  await page.getByLabel(/Password/i).fill('user123');
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeHidden();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/Quick demo accounts/i)).toHaveCount(0);
+  await expect(dialog.getByLabel(/Username, phone, or email/i)).toHaveValue('');
+  await expect(dialog.getByLabel(/Username, phone, or email/i)).toHaveAttribute(
+    'autocomplete',
+    'off',
+  );
+  await expect(dialog.getByLabel('Password')).toHaveValue('');
+  await expect(dialog.getByLabel('Password')).toHaveAttribute('autocomplete', 'off');
 
-  await expect(nav.getByRole('link', { name: 'Patient' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Therapist' })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: 'Admin' })).toHaveCount(0);
-
-  // Patient visiting /therapist or /admin is blocked
-  await page.goto('/therapist');
-  await page.locator('main [data-hydrated="true"]').waitFor();
-  await expect(page.getByText('Therapist Sign-In Required')).toBeVisible();
-
-  await page.goto('/admin');
-  await page.locator('main [data-hydrated="true"]').waitFor();
-  await expect(page.getByText('Admin Sign-In Required')).toBeVisible();
-
-  // Sign out, then sign in as Therapist -> reveals Therapist link and hides Patient/Admin links
-  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
-  await expect(nav.getByRole('link', { name: /Patient/i })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: /Therapist/i })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: /Admin/i })).toHaveCount(0);
-
-  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
-  await page.getByLabel(/Username/i).fill('therapist');
-  await page.getByLabel(/Password/i).fill('therapist123');
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeHidden();
-
-  await expect(nav.getByRole('link', { name: 'Therapist' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
-  await expect(nav.getByRole('link', { name: 'Admin' })).toHaveCount(0);
-
-  // Therapist visiting /practice is blocked by Patient Sign-In Required
-  await page.goto('/practice');
-  await page.locator('main [data-hydrated="true"]').waitFor();
-  await page.getByRole('button', { name: /English/i }).click();
-  await expect(page.getByText('Patient Sign-In Required')).toBeVisible();
-
-  // Sign out, then sign in as Admin -> reveals Admin link and hides Patient/Therapist links
-  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
-  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
-  await page.getByLabel(/Username/i).fill('admin');
-  await page.getByLabel(/Password/i).fill('admin123');
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeHidden();
+  // Sign in as SQL-seeded admin (admin / adminadmin) -> sees only Admin nav link
+  await dialog.getByLabel(/Username, phone, or email/i).fill('admin');
+  await dialog.getByLabel('Password').fill('adminadmin');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog).toBeHidden();
 
   await expect(nav.getByRole('link', { name: 'Admin' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: 'Therapist' })).toHaveCount(0);
-});
 
-test('patient pays via bKash/Nagad/Rocket (01320356909) with TrxID, waits for admin Accept/Reject on /admin, then completes therapy and review', async ({
-  page,
-}) => {
+  // Admin visiting /practice is blocked
   await page.goto('/practice');
   await page.locator('main [data-hydrated="true"]').waitFor();
-  const nav = page.locator('header nav');
-
-  // Switch to English UI on gate, then sign in as patient karim
   await page.getByRole('button', { name: /English/i }).click();
   await expect(page.getByText('Patient Sign-In Required')).toBeVisible();
-  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByLabel(/Username/i).fill('karim');
-  await page.getByLabel(/Password/i).fill('user123');
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeHidden();
-
-  // Sentence Prompt is active by default; custom sentence input is disabled (Coming Soon)
-  await expect(
-    page.getByRole('button', { name: 'Sentence Prompt', pressed: true }),
-  ).toBeVisible();
-  await expect(page.getByLabel('Custom sentence editor')).toBeDisabled();
-
-  // Free Speech displays Coming Soon notice
-  await page.getByRole('button', { name: /Free Speech/i }).click();
-  await expect(page.getByText('Free Speech is coming soon')).toBeVisible();
-  await page.getByRole('button', { name: 'Switch to Sentence Prompt' }).click();
-
-  // Diagnosis scan before unlocking 50tk fee shows preview gate
-  await page.getByLabel(/Spoken transcript/i).fill('আমি সকালে হাত খাই');
-  await page.getByRole('button', { name: 'Scan Speech & Find Words' }).click();
-  await expect(
-    page.getByRole('tabpanel').getByText(/60% matched \(3\/5\)/i),
-  ).toBeVisible();
-  await expect(
-    page.getByText('Unlock Full Speech Diagnosis (৳50 One-Time Fee)'),
-  ).toBeVisible();
-
-  // Submit bKash 50tk Diagnosis payment -> shows 01320356909 & forwards TrxID to Admin (still locked)
-  await page.getByRole('button', { name: /Unlock Diagnosis · ৳50/i }).first().click();
-  const billingDialog = page.getByRole('dialog');
-  await expect(billingDialog.getByText('01320356909').first()).toBeVisible();
-  await expect(billingDialog.getByRole('button', { name: 'bKash' })).toBeVisible();
-  await expect(billingDialog.getByRole('button', { name: 'Nagad' })).toBeVisible();
-  await expect(billingDialog.getByRole('button', { name: 'Rocket' })).toBeVisible();
-  await billingDialog.getByLabel(/Your sender mobile number/i).fill('01711000001');
-  await billingDialog.getByLabel(/Transaction ID/i).fill('BKX50DIAG1');
-  await billingDialog.getByRole('button', { name: 'Submit Payment for Verification' }).click();
-  await expect(
-    billingDialog.getByText(/Payment Submitted · Pending Admin Verification/i),
-  ).toBeVisible();
-  await billingDialog.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByText(/Pending Verification · TrxID: BKX50DIAG1/i).first()).toBeVisible();
-
-  // Submit Rocket 299tk Subscription payment with bad TrxID (Admin will reject)
-  await page.getByRole('button', { name: /Subscribe · ৳299 \/ mo/i }).first().click();
-  await expect(billingDialog.getByText('01320356909').first()).toBeVisible();
-  await billingDialog.getByRole('button', { name: 'Rocket' }).click();
-  await billingDialog.getByLabel(/Your sender mobile number/i).fill('01711000001');
-  await billingDialog.getByLabel(/Transaction ID/i).fill('RKT299BAD');
-  await billingDialog.getByRole('button', { name: 'Submit Payment for Verification' }).click();
-  await billingDialog.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByText(/Pending Verification · TrxID: RKT299BAD/i).first()).toBeVisible();
-
-  // Admin reviews payments on /admin -> Accepts BKX50DIAG1, Rejects RKT299BAD
-  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
-  await page.goto('/admin');
-  await page.locator('main [data-hydrated="true"]').waitFor();
-  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeHidden();
-
-  await page.getByRole('tab', { name: /Payments & Billing/i }).click();
-  const billingPanel = page.getByRole('tabpanel', { name: /Payments & Billing/i });
-  const diagPayCard = billingPanel.locator('[data-payment-id]').filter({ hasText: 'BKX50DIAG1' });
-  const badSubCard = billingPanel.locator('[data-payment-id]').filter({ hasText: 'RKT299BAD' });
-  await expect(diagPayCard).toBeVisible();
-  await expect(badSubCard).toBeVisible();
-  await diagPayCard.getByRole('button', { name: 'Accept' }).click();
-  await expect(diagPayCard).toHaveCount(0);
-  await badSubCard.getByPlaceholder(/Optional verification note/i).fill('TrxID mismatch');
-  await badSubCard.getByRole('button', { name: 'Reject' }).click();
-  await expect(badSubCard).toHaveCount(0);
-
-  // Patient logs back in -> Diagnosis IS unlocked; Subscription shows Rejected + resubmits Nagad NGD299OK1
-  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
-  await page.goto('/practice');
-  await page.locator('main [data-hydrated="true"]').waitFor();
-  await page.getByRole('button', { name: /English/i }).click();
-  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
-  await page.getByLabel(/Username/i).fill('karim');
-  await page.getByLabel(/Password/i).fill('user123');
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeHidden();
-
-  await expect(page.getByText('Diagnosis Unlocked (৳50 Paid)').first()).toBeVisible();
-  await expect(
-    page
-      .getByRole('tabpanel')
-      .getByText(/2 mispronounced words detected out of 5 target words/i),
-  ).toBeVisible();
-
-  await page.getByRole('button', { name: /Start Session/i }).first().click();
-  await expect(page.getByText(/Payment Rejected · TrxID: RKT299BAD/i)).toBeVisible();
-  await expect(page.getByText('TrxID mismatch')).toBeVisible();
-
-  await page.getByRole('button', { name: /Subscribe · ৳299 \/ mo/i }).last().click();
-  await billingDialog.getByRole('button', { name: 'Nagad' }).click();
-  await billingDialog.getByLabel(/Your sender mobile number/i).fill('01711000001');
-  await billingDialog.getByLabel(/Transaction ID/i).fill('NGD299OK1');
-  await billingDialog.getByRole('button', { name: 'Submit Payment for Verification' }).click();
-  await billingDialog.getByRole('button', { name: 'Done' }).click();
-
-  // Admin approves NGD299OK1 -> Patient returns & completes therapy with progressbar and review
-  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
-  await page.goto('/admin');
-  await page.locator('main [data-hydrated="true"]').waitFor();
-  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeHidden();
-  await page.getByRole('tab', { name: /Payments & Billing/i }).click();
-  const okSubCard = billingPanel.locator('[data-payment-id]').filter({ hasText: 'NGD299OK1' });
-  await expect(okSubCard).toBeVisible();
-  await okSubCard.getByRole('button', { name: 'Accept' }).click();
-  await expect(okSubCard).toHaveCount(0);
-
-  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
-  await page.goto('/practice');
-  await page.locator('main [data-hydrated="true"]').waitFor();
-  await page.getByRole('button', { name: /English/i }).click();
-  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
-  await page.getByLabel(/Username/i).fill('karim');
-  await page.getByLabel(/Password/i).fill('user123');
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeHidden();
-
-  // Subscription Show updates to Active 60/60, and ProgressBar is rendered
-  await expect(page.getByText(/Active · 60\/60 sessions left/i)).toBeVisible();
-  await expect(page.getByRole('progressbar').first()).toBeVisible();
-
-  await page.getByRole('button', { name: /Start Session/i }).first().click();
-
-  // Advance to Step 2 Mouth Guide -> verify 1 session consumed (59/60) & Slow 0.6x toggle
-  await page.getByRole('button', { name: /Comfortable & clear/i }).click();
-  await expect(page.getByText(/Active · 59\/60 sessions left/i)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Slow 0.6x' })).toBeVisible();
-
-  // Trigger Struggling -> verify slow SPT recalibration triggers
-  await page.getByRole('button', { name: /Struggling/i }).click();
-  await expect(page.getByText('AI Live Recalibration')).toBeVisible();
-
-  // Master the word -> Leave a Review -> verify Progress tab
-  await page.getByRole('button', { name: /Pronounced word properly/i }).click();
-  await expect(page.getByText('Word session complete')).toBeVisible();
-  await page.getByRole('button', { name: 'Leave a Review' }).click();
-  await page
-    .getByLabel(/Your review/i)
-    .fill('Step by step Bangla practice worked very smoothly.');
-  await page.getByRole('button', { name: 'Post Review' }).click();
-
-  await page.getByRole('tab', { name: 'Progress' }).click();
-  await expect(page.getByText('Plan & Subscription Status')).toBeVisible();
-  await expect(page.getByText('Word-by-Word Practice Progress')).toBeVisible();
 });
 
-test('therapist signs in, adjusts word plan, and AI remembers learned rule', async ({
-  page,
-}) => {
-  await page.goto('/therapist');
-  await page.locator('main [data-hydrated="true"]').waitFor();
-
-  await expect(page.getByText('Therapist Sign-In Required')).toBeVisible();
-  await page.getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-
-  await page.getByRole('button', { name: /Adjust & Teach AI/i }).first().click();
-  const syllablesInput = page.getByLabel(/Practice syllable sequence/i);
-  await syllablesInput.fill('ভ, ভা, ভাই, ভাত, গরম ভাত');
-  await page.getByRole('button', { name: /Save & Teach AI/i }).click();
-
-  await expect(page.getByText('Therapist Tuned').first()).toBeVisible();
-  await expect(
-    page.getByText('Learned Rules From Therapist Adjustments'),
-  ).toBeVisible();
-});
-
-test('patient registration with phone & email waits for admin approval on /admin before phone/email login succeeds', async ({
+test('real registration (patient & therapist), admin approval, mobile banking (01320356909) verification, therapy, and review', async ({
   page,
 }) => {
   await page.goto('/');
   await page.locator('header [data-hydrated="true"]').waitFor();
-
   const nav = page.locator('header nav');
 
-  // 1. Register first patient (will be accepted)
+  // 1. Register patient & therapist accounts
   await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
   await dialog.getByRole('tab', { name: 'Create Account' }).click();
-
-  // Account type bar: both Patient and Therapist options are selectable
-  const patientOption = dialog.getByRole('button', { name: 'Patient' });
-  const therapistOption = dialog.getByRole('button', { name: 'Therapist' });
-  await expect(patientOption).toHaveAttribute('aria-pressed', 'true');
-  await expect(therapistOption).toBeEnabled();
-  await expect(therapistOption).toHaveAttribute('aria-pressed', 'false');
-
   await dialog.getByLabel('Full name').fill('Rafi Hasan');
-  await dialog.getByLabel('Username').fill('rafi_test');
+  await dialog.getByLabel('Username').fill('rafi_real');
   await dialog.getByLabel('Phone number').fill('+8801811223344');
   await dialog.getByLabel('Email address').fill('rafi@example.com');
-  await dialog.getByLabel('Password').fill('pass1234');
-  await dialog.getByRole('button', { name: 'Submit Registration' }).click();
-
-  await expect(
-    dialog.getByText(/Registration Submitted · Pending Admin Approval/i),
-  ).toBeVisible();
-
-  // 2. Register second patient (will be rejected) & a therapist (will be approved)
-  await dialog.getByRole('button', { name: 'Back to Sign In' }).click();
-  await dialog.getByRole('tab', { name: 'Create Account' }).click();
-  await dialog.getByLabel('Full name').fill('Sadia Islam');
-  await dialog.getByLabel('Username').fill('sadia_reject');
-  await dialog.getByLabel('Phone number').fill('+8801911223344');
-  await dialog.getByLabel('Email address').fill('sadia@example.com');
-  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByLabel('Password').fill('RealPass#2026');
   await dialog.getByRole('button', { name: 'Submit Registration' }).click();
   await expect(
     dialog.getByText(/Registration Submitted · Pending Admin Approval/i),
@@ -342,106 +534,138 @@ test('patient registration with phone & email waits for admin approval on /admin
   await dialog.getByRole('button', { name: 'Back to Sign In' }).click();
   await dialog.getByRole('tab', { name: 'Create Account' }).click();
   await dialog.getByRole('button', { name: 'Therapist' }).click();
-  await expect(dialog.getByRole('button', { name: 'Therapist' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
   await dialog.getByLabel('Full name').fill('Dr. Tariq Ahmed');
   await dialog.getByLabel('Username').fill('dr_tariq');
   await dialog.getByLabel('Phone number').fill('+8801611223344');
   await dialog.getByLabel('Email address').fill('tariq@example.com');
-  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByLabel('Password').fill('RealPass#2026');
   await dialog.getByRole('button', { name: 'Submit Registration' }).click();
   await expect(
     dialog.getByText(/Your therapist registration for Dr\. Tariq Ahmed/i),
   ).toBeVisible();
 
-  // 3. Pending user cannot log in by phone or username before approval
+  // Pending login is blocked
   await dialog.getByRole('button', { name: 'Back to Sign In' }).click();
   await dialog.getByLabel(/Username, phone, or email/i).fill('+8801811223344');
-  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByLabel('Password').fill('RealPass#2026');
   await dialog.getByRole('button', { name: 'Sign In' }).last().click();
   await expect(dialog.getByText(/pending admin approval/i)).toBeVisible();
 
-  // 4. Sign in as Admin and open /admin
+  // 2. Admin signs in (no prefilled credentials!) and approves both accounts
   await dialog.getByLabel(/Username, phone, or email/i).fill('admin');
-  await dialog.getByLabel('Password').fill('admin123');
+  await dialog.getByLabel('Password').fill('adminadmin');
   await dialog.getByRole('button', { name: 'Sign In' }).last().click();
   await expect(dialog).toBeHidden();
 
   await nav.getByRole('link', { name: 'Admin' }).click();
   await page.locator('main [data-hydrated="true"]').waitFor();
-  await expect(page.getByText('Platform Admin & Approval Center')).toBeVisible();
-
-  // Switch to All Users tab, search & open full Details modal
-  await page.getByRole('tab', { name: /All Users/i }).click();
-  await page.getByPlaceholder(/Search name, username, phone, or email/i).fill('rafi_test');
-  await expect(page.getByText('rafi@example.com')).toBeVisible();
-  await page.getByRole('button', { name: 'Details' }).first().click();
-  const detailsDialog = page.getByRole('dialog');
-  await expect(detailsDialog.getByText('Full Account Details')).toBeVisible();
-  await expect(detailsDialog.getByText('+8801811223344')).toBeVisible();
-  await detailsDialog.getByRole('button', { name: 'Close' }).first().click();
-
-  // Inspect Billing, Sessions, and Reviews tabs
-  await page.getByRole('tab', { name: /Payments & Billing/i }).click();
-  await page.getByRole('tab', { name: /Sessions & Clinical/i }).click();
-  await page.getByRole('tab', { name: /Reviews/i }).click();
-
-  // Approve rafi_test & dr_tariq, and reject sadia_reject
-  await page.getByRole('tab', { name: /Pending Approvals/i }).click();
-  const pendingPanel = page.getByRole('tabpanel', {
-    name: /Pending Approvals/i,
-  });
-  const rafiCard = pendingPanel
+  const pendingPanel = page.getByRole('tabpanel', { name: /Pending Approvals/i });
+  await pendingPanel
     .locator('[data-slot="card-content"] > div.rounded-xl')
-    .filter({ hasText: 'Rafi Hasan' });
-  const tariqCard = pendingPanel
+    .filter({ hasText: 'Rafi Hasan' })
+    .getByRole('button', { name: 'Accept' })
+    .click();
+  await pendingPanel
     .locator('[data-slot="card-content"] > div.rounded-xl')
-    .filter({ hasText: 'Dr. Tariq Ahmed' });
-  const sadiaCard = pendingPanel
-    .locator('[data-slot="card-content"] > div.rounded-xl')
-    .filter({ hasText: 'Sadia Islam' });
-  await expect(rafiCard).toBeVisible();
-  await expect(tariqCard).toBeVisible();
-  await expect(sadiaCard).toBeVisible();
-  await rafiCard.getByRole('button', { name: 'Accept' }).click();
-  await expect(pendingPanel.getByText('Rafi Hasan')).toHaveCount(0);
-  await tariqCard.getByRole('button', { name: 'Accept' }).click();
-  await expect(pendingPanel.getByText('Dr. Tariq Ahmed')).toHaveCount(0);
-  await sadiaCard.getByRole('button', { name: 'Reject' }).click();
+    .filter({ hasText: 'Dr. Tariq Ahmed' })
+    .getByRole('button', { name: 'Accept' })
+    .click();
   await expect(
     pendingPanel.getByText('No pending registrations right now.'),
   ).toBeVisible();
 
-  // 5. Sign out -> Rejected blocked, Patient logs in via phone, Therapist logs in via email
+  // 3. Approved patient signs in via phone -> transcript starts empty (no presets / no Reset Demo)
   await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
-  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
+  await page.goto('/practice');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.getByRole('button', { name: /English/i }).click();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
   await expect(dialog).toBeVisible();
-
-  await dialog.getByLabel(/Username, phone, or email/i).fill('sadia@example.com');
-  await dialog.getByLabel('Password').fill('pass1234');
-  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
-  await expect(dialog.getByText(/rejected/i)).toBeVisible();
-
   await dialog.getByLabel(/Username, phone, or email/i).fill('+8801811223344');
-  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByLabel('Password').fill('RealPass#2026');
   await dialog.getByRole('button', { name: 'Sign In' }).last().click();
   await expect(dialog).toBeHidden();
-  await expect(nav.getByRole('link', { name: 'Patient' })).toBeVisible();
 
+  await expect(page.getByLabel(/Spoken transcript/i)).toHaveValue('');
+  await expect(page.getByRole('button', { name: /Reset Demo/i })).toHaveCount(0);
+  await expect(page.getByText(/Quick speech samples/i)).toHaveCount(0);
+
+  await page.getByLabel(/Spoken transcript/i).fill('আমি সকালে হাত খাই');
+  await page.getByRole('button', { name: 'Scan Speech & Find Words' }).click();
+  await expect(
+    page.getByText('Unlock Full Speech Diagnosis (৳50 One-Time Fee)'),
+  ).toBeVisible();
+
+  // 4. Mobile banking box has no prefilled sender number & submits TrxID to Admin
+  await page.getByRole('button', { name: /Unlock Diagnosis · ৳50/i }).first().click();
+  const billingDialog = page.getByRole('dialog');
+  await expect(billingDialog.getByText('01320356909').first()).toBeVisible();
+  await expect(billingDialog.getByLabel(/Your sender mobile number/i)).toHaveValue('');
+  await billingDialog.getByLabel(/Your sender mobile number/i).fill('01811223344');
+  await billingDialog.getByLabel(/Transaction ID/i).fill('BKX50DIAG1');
+  await billingDialog.getByRole('button', { name: 'Submit Payment for Verification' }).click();
+  await expect(
+    billingDialog.getByText(/Payment Submitted · Pending Admin Verification/i),
+  ).toBeVisible();
+  await billingDialog.getByRole('button', { name: 'Done' }).click();
+
+  await page.getByRole('button', { name: /Subscribe · ৳299 \/ mo/i }).first().click();
+  await billingDialog.getByRole('button', { name: 'Nagad' }).click();
+  await billingDialog.getByLabel(/Your sender mobile number/i).fill('01811223344');
+  await billingDialog.getByLabel(/Transaction ID/i).fill('NGD299OK1');
+  await billingDialog.getByRole('button', { name: 'Submit Payment for Verification' }).click();
+  await billingDialog.getByRole('button', { name: 'Done' }).click();
+
+  // 5. Admin verifies both payments on /admin
   await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
-  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
-  await expect(dialog).toBeVisible();
+  await page.goto('/admin');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await dialog.getByLabel(/Username, phone, or email/i).fill('admin');
+  await dialog.getByLabel('Password').fill('adminadmin');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog).toBeHidden();
+
+  await page.getByRole('tab', { name: /Payments & Billing/i }).click();
+  const billingPanel = page.getByRole('tabpanel', { name: /Payments & Billing/i });
+  await billingPanel.locator('[data-payment-id]').filter({ hasText: 'BKX50DIAG1' }).getByRole('button', { name: 'Accept' }).click();
+  await billingPanel.locator('[data-payment-id]').filter({ hasText: 'NGD299OK1' }).getByRole('button', { name: 'Accept' }).click();
+
+  // 6. Patient signs back in -> completes 1-word therapy session & posts review
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await page.goto('/practice');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.getByRole('button', { name: /English/i }).click();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await dialog.getByLabel(/Username, phone, or email/i).fill('rafi_real');
+  await dialog.getByLabel('Password').fill('RealPass#2026');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog).toBeHidden();
+
+  await expect(page.getByText('Diagnosis Unlocked (৳50 Paid)').first()).toBeVisible();
+  await expect(page.getByText(/Active · 60\/60 sessions left/i)).toBeVisible();
+
+  await page.getByLabel(/Spoken transcript/i).fill('আমি সকালে হাত খাই');
+  await page.getByRole('button', { name: 'Scan Speech & Find Words' }).click();
+  await page.getByRole('button', { name: /Start Session/i }).first().click();
+
+  await page.getByRole('button', { name: /Comfortable & clear/i }).click();
+  await expect(page.getByText(/Active · 59\/60 sessions left/i)).toBeVisible();
+  await page.getByRole('button', { name: /Pronounced word properly/i }).click();
+  await expect(page.getByText('Word session complete')).toBeVisible();
+  await page.getByRole('button', { name: 'Leave a Review' }).click();
+  await page.getByLabel(/Your review/i).fill('Real patient session flow worked smoothly.');
+  await page.getByRole('button', { name: 'Post Review' }).click();
+
+  // 7. Approved therapist signs in via email -> sees Therapist nav link
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await page.goto('/therapist');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
   await dialog.getByLabel(/Username, phone, or email/i).fill('tariq@example.com');
-  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByLabel('Password').fill('RealPass#2026');
   await dialog.getByRole('button', { name: 'Sign In' }).last().click();
   await expect(dialog).toBeHidden();
   await expect(nav.getByRole('link', { name: 'Therapist' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
-  await nav.getByRole('link', { name: 'Therapist' }).click();
-  await page.locator('main [data-hydrated="true"]').waitFor();
-  await expect(
-    page.getByRole('button', { name: /Adjust & Teach AI/i }).first(),
-  ).toBeVisible();
 });

@@ -8,9 +8,16 @@ interface Props {
   description: string;
   lang?: 'bn' | 'en';
   canonicalPath?: string;
+  noindex?: boolean;
 }
 
-const { title, description, lang = 'bn', canonicalPath = '/' } = Astro.props;
+const {
+  title,
+  description,
+  lang = 'bn',
+  canonicalPath = '/',
+  noindex = false,
+} = Astro.props;
 const siteOrigin = 'https://kothaboli.navojatralabs.com';
 const canonicalUrl = `${siteOrigin}${canonicalPath}`;
 const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
@@ -34,6 +41,7 @@ const schemaGraph = {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {noindex ? <meta name="robots" content="noindex, nofollow" /> : null}
     <link rel="canonical" href={canonicalUrl} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />

@@ -21,7 +21,6 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { translate } from '@/i18n';
 import { loginWithPassword, registerWithPassword } from '@/lib/api-client';
@@ -65,24 +64,15 @@ export function LoginModal({
     if (open) {
       setErrorMsg(null);
       setPendingUser(null);
+      setIdentifier('');
+      setPassword('');
+      setName('');
+      setUsername('');
+      setPhone('');
+      setEmail('');
       setAccountType(defaultRoleHint === 'therapist' ? 'therapist' : 'patient');
-      if (defaultRoleHint === 'therapist' && !identifier) {
-        setIdentifier('therapist');
-        setPassword('therapist123');
-      } else if (defaultRoleHint === 'admin' && !identifier) {
-        setIdentifier('admin');
-        setPassword('admin123');
-      }
     }
   }, [open, defaultRoleHint]);
-
-  const fillDemo = (demoUser: string, demoPass: string) => {
-    setTab('login');
-    setPendingUser(null);
-    setIdentifier(demoUser);
-    setPassword(demoPass);
-    setErrorMsg(null);
-  };
 
   const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -218,7 +208,7 @@ export function LoginModal({
                 </TabsTrigger>
               </TabsList>
 
-              <form onSubmit={handleSubmit} className="flex flex-col gap-3.5">
+              <form onSubmit={handleSubmit} autoComplete="off" className="flex flex-col gap-3.5">
                 <TabsContent value="login" className="mt-0 flex flex-col gap-3.5">
                   <FieldGroup className="gap-3.5">
                     <Field>
@@ -227,8 +217,8 @@ export function LoginModal({
                       </FieldLabel>
                       <Input
                         id="auth-identifier"
-                        name="username"
-                        autoComplete="username"
+                        name="identifier"
+                        autoComplete="off"
                         required={tab === 'login'}
                         value={identifier}
                         onChange={(e) => setIdentifier(e.target.value)}
@@ -280,8 +270,8 @@ export function LoginModal({
                       </FieldLabel>
                       <Input
                         id="auth-full-name"
-                        name="name"
-                        autoComplete="name"
+                        name="full_name"
+                        autoComplete="off"
                         required={tab === 'register'}
                         value={name}
                         onChange={(e) => setName(e.target.value)}
@@ -296,7 +286,7 @@ export function LoginModal({
                       <Input
                         id="auth-username"
                         name="register-username"
-                        autoComplete="username"
+                        autoComplete="off"
                         required={tab === 'register'}
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
@@ -314,7 +304,7 @@ export function LoginModal({
                         id="auth-phone"
                         name="phone"
                         type="tel"
-                        autoComplete="tel"
+                        autoComplete="off"
                         required={tab === 'register'}
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
@@ -330,7 +320,7 @@ export function LoginModal({
                         id="auth-email"
                         name="email"
                         type="email"
-                        autoComplete="email"
+                        autoComplete="off"
                         required={tab === 'register'}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
@@ -348,9 +338,7 @@ export function LoginModal({
                     id="auth-password"
                     name="password"
                     type="password"
-                    autoComplete={
-                      tab === 'login' ? 'current-password' : 'new-password'
-                    }
+                    autoComplete="off"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -382,51 +370,6 @@ export function LoginModal({
                 </Button>
               </form>
             </Tabs>
-
-            {tab === 'login' ? (
-              <>
-                <Separator />
-                <div className="flex flex-col gap-2">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {translate(locale, 'auth.demoFillTitle')}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => fillDemo('karim', 'user123')}
-                    >
-                      {translate(locale, 'auth.demoPatientNew')}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => fillDemo('halima', 'user123')}
-                    >
-                      {translate(locale, 'auth.demoPatientPaid')}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => fillDemo('therapist', 'therapist123')}
-                    >
-                      {translate(locale, 'auth.demoTherapist')}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => fillDemo('admin', 'admin123')}
-                    >
-                      {translate(locale, 'auth.demoAdmin')}
-                    </Button>
-                  </div>
-                </div>
-              </>
-            ) : null}
           </>
         )}
       </DialogContent>

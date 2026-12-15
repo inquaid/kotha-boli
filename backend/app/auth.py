@@ -12,7 +12,25 @@ from typing import Any
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-AUTH_SECRET = os.getenv("AUTH_SECRET", "kotha-boli-dev-secret-change-in-prod")
+_INSECURE_SECRETS = {
+    "kotha-boli-dev-secret-change-in-prod",
+    "pick_a_long_random_secret_string_at_least_32_chars",
+    "change-me",
+}
+
+
+def _load_auth_secret() -> str:
+    """Refuse to start without a strong, non-default signing secret."""
+    secret = os.getenv("AUTH_SECRET", "").strip()
+    if len(secret) < 32 or secret in _INSECURE_SECRETS:
+        raise RuntimeError(
+            "AUTH_SECRET must be set to a random, non-default string of at least 32 characters. "
+            "Generate one with: python -c \"import secrets; print(secrets.token_urlsafe(48))\""
+        )
+    return secret
+
+
+AUTH_SECRET = _load_auth_secret()
 TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7  # 7 days
 
 _bearer_scheme = HTTPBearer(auto_error=False)

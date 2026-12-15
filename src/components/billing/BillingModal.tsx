@@ -73,10 +73,8 @@ export function BillingModal({
       setErrorMsg(null);
       setSubmittedPayment(null);
       setCopied(false);
-      const current = loadAppState();
-      if (!senderNumber && current.auth.user?.phone) {
-        setSenderNumber(current.auth.user.phone);
-      }
+      setSenderNumber('');
+      setTxRef('');
     }
   }, [open, mode]);
 
@@ -230,7 +228,7 @@ export function BillingModal({
             </DialogFooter>
           </div>
         ) : (
-          <form onSubmit={handleConfirm} className="flex flex-col gap-3">
+          <form onSubmit={handleConfirm} autoComplete="off" className="flex flex-col gap-3">
             <FieldGroup className="gap-2.5 sm:gap-3">
               <Field className="gap-1.5">
                 <FieldLabel>{translate(locale, 'billing.methodLabel')}</FieldLabel>
@@ -318,6 +316,7 @@ export function BillingModal({
                   <Input
                     id="billing-sender-number"
                     type="tel"
+                    autoComplete="off"
                     required
                     value={senderNumber}
                     onChange={(e) => setSenderNumber(e.target.value)}
@@ -331,6 +330,7 @@ export function BillingModal({
                   </FieldLabel>
                   <Input
                     id="billing-tx-ref"
+                    autoComplete="off"
                     required
                     minLength={4}
                     value={txRef}

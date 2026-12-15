@@ -4,7 +4,6 @@ import { LoginModal } from '@/components/auth/LoginModal';
 import { ReviewModal } from '@/components/reviews/ReviewModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { SEED_REVIEWS } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
 import { fetchReviewsApi } from '@/lib/api-client';
 import { APP_STATE_EVENT, loadAppState, saveAppState } from '@/lib/demo-store';
@@ -15,7 +14,7 @@ interface ReviewsSectionProps {
 }
 
 export function ReviewsSection({ defaultLocale = 'en' }: ReviewsSectionProps) {
-  const [reviews, setReviews] = useState<ReviewItem[]>(SEED_REVIEWS);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [loginHint, setLoginHint] = useState<string | null>(null);
@@ -77,55 +76,61 @@ export function ReviewsSection({ defaultLocale = 'en' }: ReviewsSectionProps) {
           </Button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {reviews.slice(0, 6).map((rev) => (
-            <article
-              key={rev.id}
-              className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5"
-            >
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div
-                    className="flex items-center gap-0.5 text-cue"
-                    aria-label={`${rev.rating} out of 5 stars`}
-                  >
-                    {Array.from({ length: 5 }).map((_, idx) => (
-                      <Star
-                        key={idx}
-                        className={
-                          idx < rev.rating
-                            ? 'size-3.5 fill-current'
-                            : 'size-3.5 text-muted-foreground/30'
-                        }
-                        aria-hidden="true"
-                      />
-                    ))}
+        {reviews.length === 0 ? (
+          <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted-foreground">
+            {translate(defaultLocale, 'reviews.emptyNotice')}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {reviews.slice(0, 6).map((rev) => (
+              <article
+                key={rev.id}
+                className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5"
+              >
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div
+                      className="flex items-center gap-0.5 text-cue"
+                      aria-label={`${rev.rating} out of 5 stars`}
+                    >
+                      {Array.from({ length: 5 }).map((_, idx) => (
+                        <Star
+                          key={idx}
+                          className={
+                            idx < rev.rating
+                              ? 'size-3.5 fill-current'
+                              : 'size-3.5 text-muted-foreground/30'
+                          }
+                          aria-hidden="true"
+                        />
+                      ))}
+                    </div>
+                    <Badge variant="secondary" className="text-[11px]">
+                      {roleLabel(rev.role)}
+                    </Badge>
                   </div>
-                  <Badge variant="secondary" className="text-[11px]">
-                    {roleLabel(rev.role)}
-                  </Badge>
+
+                  <p className="font-bengali text-sm leading-relaxed text-foreground">
+                    {defaultLocale === 'bn' ? rev.commentBn : rev.commentEn}
+                  </p>
                 </div>
 
-                <p className="font-bengali text-sm leading-relaxed text-foreground">
-                  {defaultLocale === 'bn' ? rev.commentBn : rev.commentEn}
-                </p>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-border/70 pt-3 text-xs">
-                <span className="font-bengali font-semibold text-foreground">
-                  {defaultLocale === 'bn' ? rev.authorBn : rev.author}
-                </span>
-                <span className="text-muted-foreground tabular-nums">
-                  {new Date(rev.createdAt).toLocaleDateString('en-US', {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
-                </span>
-              </div>
-            </article>
-          ))}
-        </div>
+                <div className="flex items-center justify-between border-t border-border/70 pt-3 text-xs">
+                  <span className="font-bengali font-semibold text-foreground">
+                    {defaultLocale === 'bn' ? rev.authorBn : rev.author}
+                  </span>
+                  <span className="text-muted-foreground tabular-nums">
+                    {new Date(rev.createdAt).toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                  </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </div>
 
       <ReviewModal

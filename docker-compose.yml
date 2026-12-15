@@ -5,7 +5,7 @@ services:
     environment:
       - POSTGRES_DB=kothaboli
       - POSTGRES_USER=kothaboli
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-kothaboli_dev_pass}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (no default is allowed in production)}
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -28,8 +28,9 @@ services:
       - ASR_ENGINE=conformer
       - TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
       - TTS_CACHE_DIR=/root/.cache/kotha_tts
-      - DATABASE_URL=postgresql+psycopg://kothaboli:${POSTGRES_PASSWORD:-kothaboli_dev_pass}@postgres:5432/kothaboli
-      - AUTH_SECRET=${AUTH_SECRET:-kotha-boli-dev-secret-change-in-prod}
+      - DATABASE_URL=postgresql+psycopg://kothaboli:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/kothaboli
+      - AUTH_SECRET=${AUTH_SECRET:?Set AUTH_SECRET in .env (random, 32+ characters)}
+      - ASR_ALLOWED_ORIGINS=${ASR_ALLOWED_ORIGINS:-}
       - ASR_MAX_CONCURRENCY=2
     volumes:
       - hf_cache:/root/.cache/huggingface

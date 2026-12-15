@@ -9,7 +9,7 @@ from typing import Annotated
 import uuid
 
 import anyio
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
@@ -19,12 +19,16 @@ from app.asr import BanglaWav2Vec2ASR, ConformerBanglaASR, build_asr_engine
 from app.audio import cleaned_wav_file
 from app.auth import (
     create_access_token,
-    get_optional_token_payload,
     get_required_token_payload,
     hash_password,
     verify_password,
 )
 from app.compare import align_bangla_sentences
+from app.ratelimit import (
+    SlidingWindowLimiter,
+    client_ip,
+    too_many_requests,
+)
 from app.db import (
     DIAGNOSIS_FEE_BDT,
     MOBILE_BANKING_NUMBER,
@@ -48,11 +52,17 @@ from app.lexicon import (
 )
 from app.tts import DEFAULT_VOICE, synthesize_bangla_mp3
 
+# Production origins only. Add dev origins explicitly via ASR_ALLOWED_ORIGINS if ever needed.
 DEFAULT_ORIGINS = [
-    "http://localhost:4321",
-    "http://127.0.0.1:4321",
     "https://kothaboli.navojatralabs.com",
+    "https://www.kothaboli.navojatralabs.com",
 ]
+
+MAX_AUDIO_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB per recording
+
+# 8 failed sign-ins per identifier+IP / 10 min; 10 registrations per IP / hour.
+login_failures = SlidingWindowLimiter(max_events=8, window_seconds=600)
+register_attempts = SlidingWindowLimiter(max_events=10, window_seconds=3600)
 
 
 def _allowed_origins() -> list[str]:
@@ -75,6 +85,9 @@ app = FastAPI(
     title="Kotha Boli Bangla Speech Therapy API",
     version="0.6.0",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 app.add_middleware(
@@ -246,7 +259,7 @@ class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=2, max_length=64)
     email: str = Field(..., min_length=5, max_length=160)
     phone: str = Field(..., min_length=6, max_length=32)
-    password: str = Field(..., min_length=4, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
     name: str = Field(..., min_length=2, max_length=120)
     name_bn: str | None = Field(default=None, max_length=120)
     requested_role: str = Field(default="patient", max_length=16)
@@ -454,11 +467,23 @@ def _get_user_and_entitlement(user_id: str, session: Session) -> tuple[User, Ent
     return user, ent
 
 
+def _get_active_user_and_entitlement(
+    user_id: str, session: Session
+) -> tuple[User, Entitlement]:
+    """Like _get_user_and_entitlement but rejects users that are not currently approved."""
+    user, ent = _get_user_and_entitlement(user_id, session)
+    if user.approval_status != "approved":
+        raise HTTPException(status_code=403, detail="Account is not approved")
+    return user, ent
+
+
 def require_admin_claims(
     claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
 ) -> dict:
-    """Ensure the authenticated bearer token belongs to an admin user."""
-    if claims.get("role") != "admin":
+    """Ensure the bearer token belongs to a currently approved admin (verified in the database)."""
+    user = session.get(User, str(claims.get("sub", "")))
+    if user is None or user.role != "admin" or user.approval_status != "approved":
         raise HTTPException(status_code=403, detail="Admin access required")
     return claims
 
@@ -477,6 +502,7 @@ def health() -> HealthResponse:
 @app.post("/auth/login", response_model=AuthSessionResponse)
 def login(
     body: LoginRequest,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> AuthSessionResponse:
     """Authenticate by username, phone, or email + password, enforcing admin approval."""
@@ -485,6 +511,9 @@ def login(
         raise HTTPException(status_code=422, detail="Username, phone, or email is required")
 
     clean_lower = raw_identifier.lower()
+    limiter_key = f"{client_ip(request)}|{clean_lower}"
+    if login_failures.is_blocked(limiter_key):
+        raise too_many_requests("Too many failed sign-in attempts. Please wait 10 minutes and try again.")
     clean_phone = normalize_phone(raw_identifier)
     user = session.exec(
         select(User).where(
@@ -497,7 +526,9 @@ def login(
     ).first()
 
     if user is None or not verify_password(body.password, user.password_hash):
+        login_failures.record(limiter_key)
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    login_failures.reset(limiter_key)
 
     if user.approval_status == "pending":
         raise HTTPException(
@@ -519,9 +550,15 @@ def login(
 @app.post("/auth/register", response_model=RegisterPendingResponse)
 def register(
     body: RegisterRequest,
+    request: Request,
     session: Session = Depends(get_session),
 ) -> RegisterPendingResponse:
     """Submit a new patient or therapist registration with phone & email for admin approval."""
+    ip_key = client_ip(request)
+    if register_attempts.is_blocked(ip_key):
+        raise too_many_requests("Too many registration attempts from this network. Please try again later.")
+    register_attempts.record(ip_key)
+
     clean_role = body.requested_role.strip().lower()
     if clean_role not in {"patient", "therapist"}:
         raise HTTPException(
@@ -546,7 +583,7 @@ def register(
         raise HTTPException(status_code=409, detail="Phone number is already registered")
 
     user_id = f"usr-{uuid.uuid4().hex[:10]}"
-    patient_id = f"pat-{clean_username}" if clean_role == "patient" else "pat-karim"
+    patient_id = f"pat-{clean_username}" if clean_role == "patient" else f"ther-{clean_username}"
     user = User(
         id=user_id,
         username=clean_username,
@@ -789,6 +826,18 @@ def _submit_payment_request(
             detail="Please enter your mobile banking Transaction ID (at least 4 characters).",
         )
 
+    reused = session.exec(
+        select(PaymentRequest).where(
+            func.lower(PaymentRequest.tx_id) == tx_id.lower(),
+            PaymentRequest.status.in_(["pending", "approved"]),
+        )
+    ).first()
+    if reused is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This Transaction ID has already been submitted. Each TrxID can be used only once.",
+        )
+
     existing_pending = session.exec(
         select(PaymentRequest).where(
             PaymentRequest.user_id == user.id,
@@ -897,7 +946,7 @@ def unlock_diagnosis(
     session: Session = Depends(get_session),
 ) -> PaymentSubmissionResponse:
     """Submit a 50 BDT mobile banking payment request for admin verification."""
-    user, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    user, ent = _get_active_user_and_entitlement(str(claims["sub"]), session)
     return _submit_payment_request("diagnosis", DIAGNOSIS_FEE_BDT, body, user, ent, session)
 
 
@@ -908,7 +957,7 @@ def activate_subscription(
     session: Session = Depends(get_session),
 ) -> PaymentSubmissionResponse:
     """Submit a 299 BDT / 60-session mobile banking payment request for admin verification."""
-    user, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    user, ent = _get_active_user_and_entitlement(str(claims["sub"]), session)
     return _submit_payment_request("subscription", SUBSCRIPTION_FEE_BDT, body, user, ent, session)
 
 
@@ -919,7 +968,7 @@ def consume_therapy_session(
     session: Session = Depends(get_session),
 ) -> SubscriptionStateResponse:
     """Idempotently consume 1 session from the user's 60-session monthly package."""
-    user, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    user, ent = _get_active_user_and_entitlement(str(claims["sub"]), session)
     _, sub = _format_entitlements(ent, session)
     if sub.status != "active":
         raise HTTPException(
@@ -983,7 +1032,7 @@ def create_review(
     session: Session = Depends(get_session),
 ) -> ReviewItemResponse:
     """Save an authenticated user or therapist review."""
-    user, _ = _get_user_and_entitlement(str(claims["sub"]), session)
+    user, _ = _get_active_user_and_entitlement(str(claims["sub"]), session)
     allowed_role = body.role if body.role in ("patient", "caregiver", "therapist") else user.role
     review = Review(
         user_id=user.id,
@@ -1022,10 +1071,14 @@ def list_sentences() -> SentencesResponse:
 @app.post("/api/transcribe", response_model=TranscribeResponse)
 async def transcribe_audio(
     file: Annotated[UploadFile, File(description="Recorded spoken Bangla audio clip")],
-    _claims: dict | None = Depends(get_optional_token_payload),
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
 ) -> TranscribeResponse:
     """Clean uploaded audio with ffmpeg and transcribe via greedy CTC with GPU queue guard."""
-    payload = await file.read()
+    _get_active_user_and_entitlement(str(claims["sub"]), session)
+    payload = await file.read(MAX_AUDIO_UPLOAD_BYTES + 1)
+    if len(payload) > MAX_AUDIO_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Recording is too large. Please keep it under 10 MB.")
     suffix = Path(file.filename or "recording.webm").suffix or ".webm"
 
     try:

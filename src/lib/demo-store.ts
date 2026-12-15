@@ -2,7 +2,6 @@ import {
   DEFAULT_DIAGNOSIS_ENTITLEMENT,
   DEFAULT_SUBSCRIPTION_STATE,
   INITIAL_APP_STATE,
-  SEED_REVIEWS,
 } from '@/data/speech-demo-data';
 import type {
   AuthSession,
@@ -13,8 +12,24 @@ import type {
   UserAccount,
 } from '@/types/kotha-boli';
 
-const STORAGE_KEY = 'kotha-boli-app-state-v8';
+const STORAGE_KEY = 'kotha-boli-app-state-v9';
+const LEGACY_KEYS = [
+  'kotha-boli-app-state-v8',
+  'kotha-boli-offline-accounts-v2',
+  'kotha-boli-offline-payments-v1',
+];
 export const APP_STATE_EVENT = 'kotha-boli:state-change';
+
+function cleanupLegacyStorage(): void {
+  if (typeof window === 'undefined') return;
+  for (const key of LEGACY_KEYS) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+}
 
 function emitStateChange(): void {
   if (typeof window === 'undefined') return;
@@ -23,6 +38,7 @@ function emitStateChange(): void {
 
 export function loadAppState(): KothaBoliAppState {
   if (typeof window === 'undefined') return INITIAL_APP_STATE;
+  cleanupLegacyStorage();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_APP_STATE;
@@ -43,10 +59,7 @@ export function loadAppState(): KothaBoliAppState {
       consumedSessionKeys: Array.isArray(parsed.consumedSessionKeys)
         ? parsed.consumedSessionKeys
         : [],
-      reviews:
-        Array.isArray(parsed.reviews) && parsed.reviews.length > 0
-          ? parsed.reviews
-          : SEED_REVIEWS,
+      reviews: Array.isArray(parsed.reviews) ? parsed.reviews : [],
     };
   } catch {
     return INITIAL_APP_STATE;
@@ -103,21 +116,31 @@ export function applyAuthenticatedSession(
     subscription: SubscriptionState;
   },
 ): KothaBoliAppState {
-  const patients = ensurePatientProfile(state.patients, payload.user);
+  const sameUser = state.auth.user?.id === payload.user.id;
+  const isPatient = payload.user.role === 'patient';
+  const basePatients = sameUser ? state.patients : [];
+  const patients = isPatient
+    ? ensurePatientProfile(basePatients, payload.user)
+    : basePatients;
   const auth: AuthSession = {
     token: payload.token,
     user: payload.user,
   };
   return {
     ...state,
-    activePatientId:
-      payload.user.role === 'patient'
-        ? payload.user.patientId
-        : state.activePatientId,
+    activePatientId: isPatient
+      ? payload.user.patientId
+      : sameUser
+        ? state.activePatientId
+        : '',
     patients,
+    recordings: sameUser ? state.recordings : [],
+    words: sameUser ? state.words : [],
+    learnedRules: sameUser ? state.learnedRules : [],
     auth,
     diagnosis: payload.diagnosis,
     subscription: payload.subscription,
+    consumedSessionKeys: sameUser ? state.consumedSessionKeys : [],
   };
 }
 
@@ -126,6 +149,11 @@ export function clearAuthenticatedSession(
 ): KothaBoliAppState {
   return {
     ...state,
+    activePatientId: '',
+    patients: [],
+    recordings: [],
+    words: [],
+    learnedRules: [],
     auth: { token: null, user: null },
     diagnosis: DEFAULT_DIAGNOSIS_ENTITLEMENT,
     subscription: DEFAULT_SUBSCRIPTION_STATE,

@@ -1,15 +1,13 @@
-"""SQLModel ORM database engine, schema, migrations, and seed helpers."""
+"""SQLModel ORM database engine, schema, and additive migrations (no seed data)."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import os
 import re
 from typing import Generator
 import uuid
 
 from sqlalchemy import text
-from sqlmodel import Field, Session, SQLModel, create_engine, select
-
-from app.auth import hash_password
+from sqlmodel import Field, Session, SQLModel, create_engine
 
 DIAGNOSIS_FEE_BDT = 50
 SUBSCRIPTION_FEE_BDT = 299
@@ -158,145 +156,10 @@ def _run_safe_migrations() -> None:
 
 
 def init_db() -> None:
-    """Create ORM tables, run additive migrations, and seed initial accounts and reviews."""
+    """Create ORM tables and run additive migrations.
+
+    Production policy: this function NEVER seeds users, entitlements, or reviews.
+    The admin account is created manually with backend/sql/create_admin.sql.
+    """
     SQLModel.metadata.create_all(engine)
     _run_safe_migrations()
-
-    with Session(engine) as session:
-        seed_users = [
-            {
-                "id": "usr-karim",
-                "username": "karim",
-                "email": "karim@kothaboli.example",
-                "phone": "+8801711000001",
-                "password": "user123",
-                "role": "patient",
-                "patient_id": "pat-karim",
-                "name": "Md. Karim Uddin",
-                "name_bn": "মো. করিম উদ্দিন",
-                "diagnosis_paid": False,
-                "subscription_status": "inactive",
-            },
-            {
-                "id": "usr-halima",
-                "username": "halima",
-                "email": "halima@kothaboli.example",
-                "phone": "+8801711000002",
-                "password": "user123",
-                "role": "patient",
-                "patient_id": "pat-halima",
-                "name": "Halima Begum",
-                "name_bn": "হালিমা বেগম",
-                "diagnosis_paid": True,
-                "subscription_status": "active",
-            },
-            {
-                "id": "usr-therapist",
-                "username": "therapist",
-                "email": "therapist@kothaboli.example",
-                "phone": "+8801711000003",
-                "password": "therapist123",
-                "role": "therapist",
-                "patient_id": "pat-karim",
-                "name": "Dr. Nusrat Jahan",
-                "name_bn": "ডা. নুসরাত জাহান",
-                "diagnosis_paid": True,
-                "subscription_status": "active",
-            },
-            {
-                "id": "usr-admin",
-                "username": "admin",
-                "email": "admin@navojatralabs.com",
-                "phone": "+8801700000000",
-                "password": "admin123",
-                "role": "admin",
-                "patient_id": "pat-admin",
-                "name": "System Admin",
-                "name_bn": "সিস্টেম অ্যাডমিন",
-                "diagnosis_paid": True,
-                "subscription_status": "active",
-            },
-        ]
-        for entry in seed_users:
-            existing = session.exec(
-                select(User).where(User.username == entry["username"])
-            ).first()
-            if existing is None:
-                user = User(
-                    id=entry["id"],
-                    username=entry["username"],
-                    email=entry["email"],
-                    phone=entry["phone"],
-                    password_hash=hash_password(entry["password"]),
-                    role=entry["role"],
-                    requested_role=entry["role"],
-                    approval_status="approved",
-                    patient_id=entry["patient_id"],
-                    name=entry["name"],
-                    name_bn=entry["name_bn"],
-                    reviewed_at=utc_now(),
-                )
-                session.add(user)
-                session.flush()
-                now = utc_now()
-                is_active = entry["subscription_status"] == "active"
-                entitlement = Entitlement(
-                    user_id=user.id,
-                    diagnosis_paid=entry["diagnosis_paid"],
-                    diagnosis_paid_at=now if entry["diagnosis_paid"] else None,
-                    diagnosis_tx_ref="SEED-DIAG" if entry["diagnosis_paid"] else None,
-                    subscription_status="active" if is_active else "inactive",
-                    subscription_started_at=now if is_active else None,
-                    subscription_expires_at=(now + timedelta(days=30)) if is_active else None,
-                    sessions_used=4 if is_active else 0,
-                )
-                session.add(entitlement)
-            else:
-                changed = False
-                if not existing.email:
-                    existing.email = entry["email"]
-                    changed = True
-                if not existing.phone:
-                    existing.phone = entry["phone"]
-                    changed = True
-                if existing.approval_status != "approved":
-                    existing.approval_status = "approved"
-                    changed = True
-                if changed:
-                    session.add(existing)
-
-        has_reviews = session.exec(select(Review)).first()
-        if has_reviews is None:
-            seed_reviews = [
-                Review(
-                    id="rev-01",
-                    author_name="Farhana Yasmin",
-                    author_name_bn="ফারহানা ইয়াসমিন",
-                    role="caregiver",
-                    rating=5,
-                    comment_en="My father could not say 'ভাত' clearly after his stroke. Breaking it down step by step from easy sounds helped him speak confidently in two weeks.",
-                    comment_bn="স্ট্রোকের পর আমার বাবা 'ভাত' শব্দটি স্পষ্ট বলতে পারতেন না। সহজ ধ্বনি থেকে ধাপে ধাপে অনুশীলন করে দুই সপ্তাহে আত্মবিশ্বাসের সাথে কথা বলছেন।",
-                ),
-                Review(
-                    id="rev-02",
-                    author_name="Md. Tariqul Islam",
-                    author_name_bn="মো. তারিকুল ইসলাম",
-                    role="patient",
-                    rating=5,
-                    comment_en="The 50 taka diagnosis showed my exact consonant mistakes immediately, and 60 sessions per month is more than enough for daily practice at home.",
-                    comment_bn="মাত্র ৫০ টাকার ডায়াগনোসিসে আমার ভুল উচ্চারণ সাথে সাথে ধরা পড়েছে, আর মাসে ৬০টি সেশন দিয়ে বাসায় নিয়মিত অনুশীলন করতে পারছি।",
-                ),
-                Review(
-                    id="rev-03",
-                    author_name="Dr. Mahmudul Hasan",
-                    author_name_bn="ডা. মাহমুদুল হাসান",
-                    role="therapist",
-                    rating=5,
-                    comment_en="Slow 0.6x mouth placement guidance combined with Bangla Conformer word checks bridges the clinical gap between weekly therapy visits.",
-                    comment_bn="০.৬× ধীরগতির মুখের অবস্থান গাইড এবং বাংলা স্পিচ যাচাই রোগীদের সাপ্তাহিক থেরাপি ভিজিটের মাঝের শূন্যতা পূরণ করে।",
-                ),
-            ]
-            for rev in seed_reviews:
-                session.add(rev)
-
-        session.commit()
