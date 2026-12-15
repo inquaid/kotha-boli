@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   BarChart3,
   CheckCircle2,
+  KeyRound,
   Languages,
   Lock,
   Mic,
@@ -21,14 +22,14 @@ import { SpeakFirstPanel } from '@/components/practice/SpeakFirstPanel';
 import { ReviewModal } from '@/components/reviews/ReviewModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   analyzeUtterance,
@@ -119,6 +120,9 @@ export function PracticeIsland() {
     'billing' | 'review' | null
   >(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [pendingEntryModal, setPendingEntryModal] = useState<BillingMode | null>(
+    null,
+  );
 
   useEffect(() => {
     setHydrated(true);
@@ -141,8 +145,13 @@ export function PracticeIsland() {
       const params = new URLSearchParams(window.location.search);
       const modalParam = params.get('modal');
       if (modalParam === 'diagnosis' || modalParam === 'subscription') {
+        const current = loadAppState();
         setBillingMode(modalParam);
-        setBillingOpen(true);
+        if (current.auth.user?.role === 'patient') {
+          setBillingOpen(true);
+        } else {
+          setPendingEntryModal(modalParam);
+        }
       }
       if (params.get('tab') === 'session') {
         setActiveTab('session');
@@ -203,27 +212,10 @@ export function PracticeIsland() {
     (w) => !w.mastered && w.id !== selectedWord?.id,
   );
 
-  const canSwitchPatients = appState.auth.user?.role === 'therapist';
+  const isPatient = appState.auth.user?.role === 'patient';
   const isSubActive =
     appState.subscription.status === 'active' &&
     appState.subscription.sessionsRemaining > 0;
-
-  const handlePatientChange = (patientId: string) => {
-    const latestRec = appState.recordings.find(
-      (r) => r.patientId === patientId,
-    );
-    const nextWords = appState.words.filter(
-      (w) =>
-        w.patientId === patientId &&
-        (!latestRec || w.recordingId === latestRec.id),
-    );
-    const next: KothaBoliAppState = {
-      ...appState,
-      activePatientId: patientId,
-    };
-    updateState(next);
-    setSelectedWordId(nextWords[0]?.id);
-  };
 
   const handleAnalyzeSpeech = async (payload: {
     mode: SpeechInputMode;
@@ -367,13 +359,103 @@ export function PracticeIsland() {
 
   const handleResetDemo = () => {
     const fresh = resetAppState();
-    setAppState(fresh);
-    const firstWord = fresh.words.find(
-      (w) => w.patientId === fresh.activePatientId,
+    const preserved: KothaBoliAppState = {
+      ...fresh,
+      activePatientId: appState.activePatientId,
+      patients: appState.patients.some((p) => p.id === appState.activePatientId)
+        ? fresh.patients.length > 0
+          ? appState.patients
+          : fresh.patients
+        : fresh.patients,
+      auth: appState.auth,
+      diagnosis: appState.diagnosis,
+      subscription: appState.subscription,
+      consumedSessionKeys: appState.consumedSessionKeys,
+      reviews: appState.reviews,
+    };
+    updateState(preserved);
+    const firstWord = preserved.words.find(
+      (w) => w.patientId === preserved.activePatientId,
     );
     setSelectedWordId(firstWord?.id);
     setActiveTab('speak');
   };
+
+  const toggleLocale = () => {
+    const nextLocale: Locale = locale === 'bn' ? 'en' : 'bn';
+    setLocale(nextLocale);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(LOCALE_CHANGE_EVENT, { detail: nextLocale }),
+      );
+    }
+  };
+
+  if (!hydrated || !isPatient) {
+    return (
+      <section
+        data-hydrated={hydrated ? 'true' : 'false'}
+        className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-10 sm:px-6"
+      >
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <Badge variant="secondary">
+                {translate(locale, 'app.patientBadge')}
+              </Badge>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={toggleLocale}
+              >
+                <Languages data-icon="inline-start" aria-hidden="true" />
+                <span>{translate(locale, 'lang.toggle')}</span>
+              </Button>
+            </div>
+            <CardTitle className="pt-2 text-xl">
+              {translate(locale, 'auth.patientGateTitle')}
+            </CardTitle>
+            <CardDescription>
+              {translate(locale, 'auth.patientGateDesc')}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              type="button"
+              onClick={() => {
+                setLoginHint(
+                  pendingEntryModal
+                    ? translate(locale, 'billing.signInFirstHint')
+                    : translate(locale, 'auth.patientGateDesc'),
+                );
+                setLoginOpen(true);
+              }}
+            >
+              <KeyRound data-icon="inline-start" aria-hidden="true" />
+              <span>{translate(locale, 'auth.loginBtn')}</span>
+            </Button>
+          </CardContent>
+        </Card>
+
+        <LoginModal
+          open={loginOpen}
+          onOpenChange={setLoginOpen}
+          locale={locale}
+          defaultRoleHint="patient"
+          hintMessage={loginHint}
+          onAuthenticated={(next) => {
+            setAppState(next);
+            if (next.auth.user?.role === 'patient' && pendingEntryModal) {
+              setBillingMode(pendingEntryModal);
+              setPendingEntryModal(null);
+              setBillingOpen(true);
+            }
+          }}
+        />
+      </section>
+    );
+  }
 
   return (
     <section
@@ -386,53 +468,16 @@ export function PracticeIsland() {
             <Badge variant="secondary" className="text-xs">
               {translate(locale, 'app.patientBadge')}
             </Badge>
-            {canSwitchPatients ? (
-              <Select
-                value={activePatient.id}
-                onValueChange={handlePatientChange}
-              >
-                <SelectTrigger
-                  aria-label={translate(locale, 'patient.switchLabel')}
-                  className="font-bengali min-w-44"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {appState.patients.map((p) => (
-                    <SelectItem
-                      key={p.id}
-                      value={p.id}
-                      className="font-bengali"
-                    >
-                      {locale === 'bn' ? p.nameBn : p.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <span className="font-bengali text-sm font-semibold text-foreground">
-                {appState.auth.user
-                  ? locale === 'bn'
-                    ? activePatient.nameBn
-                    : activePatient.name
-                  : translate(locale, 'auth.guestMode')}
-              </span>
-            )}
+            <span className="font-bengali text-sm font-semibold text-foreground">
+              {locale === 'bn' ? activePatient.nameBn : activePatient.name}
+            </span>
           </div>
 
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => {
-              const nextLocale: Locale = locale === 'bn' ? 'en' : 'bn';
-              setLocale(nextLocale);
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(
-                  new CustomEvent(LOCALE_CHANGE_EVENT, { detail: nextLocale }),
-                );
-              }
-            }}
+            onClick={toggleLocale}
           >
             <Languages data-icon="inline-start" aria-hidden="true" />
             <span>{translate(locale, 'lang.toggle')}</span>

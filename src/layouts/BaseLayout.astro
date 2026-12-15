@@ -92,31 +92,7 @@ const schemaGraph = {
           >
             Overview
           </a>
-          <a
-            href="/practice"
-            aria-current={currentPath === '/practice' ? 'page' : undefined}
-            class:list={[
-              'rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-sm',
-              currentPath === '/practice'
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            ]}
-          >
-            Patient
-          </a>
-          <a
-            href="/therapist"
-            aria-current={currentPath === '/therapist' ? 'page' : undefined}
-            class:list={[
-              'rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-sm',
-              currentPath === '/therapist'
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            ]}
-          >
-            Therapist
-          </a>
-          <HeaderAccountControl defaultLocale={lang} client:load />
+          <HeaderAccountControl defaultLocale={lang} currentPath={currentPath} client:load />
         </nav>
       </div>
     </header>

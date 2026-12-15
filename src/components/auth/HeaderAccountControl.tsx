@@ -18,25 +18,35 @@ import type { Locale, UserAccount } from '@/types/kotha-boli';
 export const OPEN_LOGIN_EVENT = 'kotha-boli:open-login';
 export const LOCALE_CHANGE_EVENT = 'kotha-boli:locale-change';
 
-export function triggerLoginModal(hintMessage?: string): void {
+export interface OpenLoginOptions {
+  hintMessage?: string;
+  redirectTo?: string;
+  defaultRoleHint?: 'patient' | 'therapist';
+}
+
+export function triggerLoginModal(options?: string | OpenLoginOptions): void {
   if (typeof window === 'undefined') return;
-  window.dispatchEvent(
-    new CustomEvent(OPEN_LOGIN_EVENT, { detail: { hintMessage } }),
-  );
+  const detail: OpenLoginOptions =
+    typeof options === 'string' ? { hintMessage: options } : (options ?? {});
+  window.dispatchEvent(new CustomEvent(OPEN_LOGIN_EVENT, { detail }));
 }
 
 interface HeaderAccountControlProps {
   defaultLocale?: Locale;
+  currentPath?: string;
 }
 
 export function HeaderAccountControl({
   defaultLocale = 'bn',
+  currentPath = '/',
 }: HeaderAccountControlProps) {
   const [hydrated, setHydrated] = useState(false);
   const [locale, setLocale] = useState<Locale>(defaultLocale);
   const [user, setUser] = useState<UserAccount | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
   const [hintMessage, setHintMessage] = useState<string | null>(null);
+  const [redirectTo, setRedirectTo] = useState<string | null>(null);
+  const [roleHint, setRoleHint] = useState<'patient' | 'therapist'>('patient');
 
   useEffect(() => {
     setHydrated(true);
@@ -58,8 +68,10 @@ export function HeaderAccountControl({
     }
 
     const handleOpenRequest = (ev: Event) => {
-      const custom = ev as CustomEvent<{ hintMessage?: string }>;
+      const custom = ev as CustomEvent<OpenLoginOptions>;
       setHintMessage(custom.detail?.hintMessage ?? null);
+      setRedirectTo(custom.detail?.redirectTo ?? null);
+      setRoleHint(custom.detail?.defaultRoleHint ?? 'patient');
       setLoginOpen(true);
     };
 
@@ -87,12 +99,40 @@ export function HeaderAccountControl({
     toast.success(translate(locale, 'auth.signedOutToast'));
   };
 
+  const navLinkClass = (path: string) =>
+    [
+      'rounded-lg px-2 py-1.5 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-sm',
+      currentPath === path
+        ? 'bg-primary text-primary-foreground'
+        : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+    ].join(' ');
+
   return (
     <>
       <div
         data-hydrated={hydrated ? 'true' : 'false'}
-        className="flex shrink-0 items-center gap-1.5"
+        className="flex shrink-0 items-center gap-1 sm:gap-1.5"
       >
+        {hydrated && user?.role === 'patient' ? (
+          <a
+            href="/practice"
+            aria-current={currentPath === '/practice' ? 'page' : undefined}
+            className={navLinkClass('/practice')}
+          >
+            {translate(locale, 'nav.patient')}
+          </a>
+        ) : null}
+
+        {hydrated && user?.role === 'therapist' ? (
+          <a
+            href="/therapist"
+            aria-current={currentPath === '/therapist' ? 'page' : undefined}
+            className={navLinkClass('/therapist')}
+          >
+            {translate(locale, 'nav.therapist')}
+          </a>
+        ) : null}
+
         {user ? (
           <>
             <Badge
@@ -124,6 +164,8 @@ export function HeaderAccountControl({
             size="sm"
             onClick={() => {
               setHintMessage(null);
+              setRedirectTo(null);
+              setRoleHint('patient');
               setLoginOpen(true);
             }}
           >
@@ -135,10 +177,25 @@ export function HeaderAccountControl({
 
       <LoginModal
         open={loginOpen}
-        onOpenChange={setLoginOpen}
+        onOpenChange={(open) => {
+          setLoginOpen(open);
+          if (!open) setRedirectTo(null);
+        }}
         locale={locale}
         hintMessage={hintMessage}
-        onAuthenticated={(next) => setUser(next.auth.user)}
+        defaultRoleHint={roleHint}
+        onAuthenticated={(next) => {
+          setUser(next.auth.user);
+          if (
+            redirectTo &&
+            next.auth.user?.role === 'patient' &&
+            typeof window !== 'undefined'
+          ) {
+            const target = redirectTo;
+            setRedirectTo(null);
+            window.location.href = target;
+          }
+        }}
       />
     </>
   );

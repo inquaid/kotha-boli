@@ -18,7 +18,7 @@ for (const route of routes) {
   });
 }
 
-test('homepage shows pricing plans and reviews, and user signs in via modal', async ({
+test('role-scoped navigation hides Patient/Therapist when signed out and isolates each role', async ({
   page,
 }) => {
   await page.goto('/');
@@ -30,22 +30,67 @@ test('homepage shows pricing plans and reviews, and user signs in via modal', as
     page.getByText('Patient, Caregiver & Therapist Reviews'),
   ).toBeVisible();
 
-  await page.getByRole('button', { name: /Sign In|লগইন/i }).click();
+  // Signed-out visitor sees Overview + Sign In only (no Patient or Therapist links)
+  const nav = page.locator('header nav');
+  await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: /Patient/i })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: /Therapist/i })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Sign In to Get Started' }),
+  ).toBeVisible();
+
+  // Patient login reveals Patient link and hides Therapist link
+  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByLabel(/Username/i).fill('karim');
   await page.getByLabel(/Password/i).fill('user123');
   await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
   await expect(page.getByRole('dialog')).toBeHidden();
+
+  await expect(nav.getByRole('link', { name: 'Patient' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Therapist' })).toHaveCount(0);
+
+  // Patient visiting /therapist is blocked
+  await page.goto('/therapist');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await expect(page.getByText('Therapist Sign-In Required')).toBeVisible();
+
+  // Sign out, then sign in as Therapist -> reveals Therapist link and hides Patient link
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await expect(nav.getByRole('link', { name: /Patient/i })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: /Therapist/i })).toHaveCount(0);
+
+  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
+  await page.getByLabel(/Username/i).fill('therapist');
+  await page.getByLabel(/Password/i).fill('therapist123');
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  await expect(nav.getByRole('link', { name: 'Therapist' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
+
+  // Therapist visiting /practice is blocked by Patient Sign-In Required
+  await page.goto('/practice');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.getByRole('button', { name: /English/i }).click();
+  await expect(page.getByText('Patient Sign-In Required')).toBeVisible();
 });
 
-test('patient unlocks 50tk diagnosis, subscribes to 299tk 60-session pack, completes therapy with progressbar and review', async ({
+test('patient signs in, unlocks 50tk diagnosis, subscribes to 299tk 60-session pack, completes therapy with progressbar and review', async ({
   page,
 }) => {
   await page.goto('/practice');
   await page.locator('main [data-hydrated="true"]').waitFor();
 
-  // Switch to English UI for readable assertions
+  // Switch to English UI on gate, then sign in as patient karim
   await page.getByRole('button', { name: /English/i }).click();
+  await expect(page.getByText('Patient Sign-In Required')).toBeVisible();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByLabel(/Username/i).fill('karim');
+  await page.getByLabel(/Password/i).fill('user123');
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(page.getByRole('dialog')).toBeHidden();
 
   // Sentence Prompt is active by default; custom sentence input is disabled (Coming Soon)
   await expect(
@@ -68,14 +113,8 @@ test('patient unlocks 50tk diagnosis, subscribes to 299tk 60-session pack, compl
     page.getByText('Unlock Full Speech Diagnosis (৳50 One-Time Fee)'),
   ).toBeVisible();
 
-  // Clicking unlock prompts login first if guest, then opens Diagnosis checkout modal
+  // Already signed in -> clicking unlock opens Diagnosis 50tk modal directly
   await page.getByRole('button', { name: /Unlock Diagnosis · ৳50/i }).first().click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await page.getByLabel(/Username/i).fill('karim');
-  await page.getByLabel(/Password/i).fill('user123');
-  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
-
-  // Diagnosis modal opens after sign-in -> pay 50tk
   await expect(
     page.getByText('Unlock Speech Diagnosis (৳50 One-Time)'),
   ).toBeVisible();

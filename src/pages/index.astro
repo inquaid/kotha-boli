@@ -2,6 +2,11 @@
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import HeroPreviewCard from '@/components/static/HeroPreviewCard.astro';
 import PipelineDiagram from '@/components/static/PipelineDiagram.astro';
+import {
+  HomeHeroActions,
+  HomePricingCta,
+  HomeRoleLaunchCards,
+} from '@/components/home/HomeAuthComponents';
 import { ReviewsSection } from '@/components/reviews/ReviewsSection';
 ---
 
@@ -21,20 +26,7 @@ import { ReviewsSection } from '@/components/reviews/ReviewsSection';
           Patients speak freely or with an optional prompt, review every mispronounced word mapped to its expected target, and train with adaptive 5 to 10 step syllable sessions while therapists tune the AI.
         </p>
 
-        <div class="flex flex-wrap items-center gap-3 pt-1">
-          <a
-            href="/practice"
-            class="btn-tactile inline-flex h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            1. Open Patient App
-          </a>
-          <a
-            href="/therapist"
-            class="inline-flex h-11 items-center justify-center rounded-lg border border-border bg-card px-5 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
-          >
-            2. Open Therapist Admin
-          </a>
-        </div>
+        <HomeHeroActions defaultLocale="en" client:load />
       </div>
 
       <div class="lg:col-span-6">
@@ -56,35 +48,11 @@ import { ReviewsSection } from '@/components/reviews/ReviewsSection';
 
       <PipelineDiagram />
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div class="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5">
-          <div class="flex flex-col gap-1.5">
-            <h3 class="text-lg font-semibold text-foreground">1. Patient Dashboard</h3>
-            <p class="text-sm leading-relaxed text-muted-foreground">
-              Speak freely by default or toggle a sentence prompt, scan all wrong words, pick 1 word for a live recalibrating session, practice infinitely, and view progress.
-            </p>
-          </div>
-          <a href="/practice" class="text-sm font-semibold text-primary hover:underline">
-            Launch Patient Dashboard &rarr;
-          </a>
-        </div>
-
-        <div class="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5">
-          <div class="flex flex-col gap-1.5">
-            <h3 class="text-lg font-semibold text-foreground">2. Therapist Admin</h3>
-            <p class="text-sm leading-relaxed text-muted-foreground">
-              Inspect patient mispronounced words alongside AI-generated syllable plans, adjust target words or practice steps, and save so the AI learns from your corrections.
-            </p>
-          </div>
-          <a href="/therapist" class="text-sm font-semibold text-primary hover:underline">
-            Launch Therapist Admin &rarr;
-          </a>
-        </div>
-      </div>
+      <HomeRoleLaunchCards defaultLocale="en" client:load />
     </div>
   </section>
 
-  <section class="border-t border-border/80 bg-card/40">
+  <section id="pricing" class="border-t border-border/80 bg-card/40">
     <div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-10 sm:px-6 sm:py-12">
       <div class="flex flex-col gap-1">
         <h2 class="font-display text-2xl font-bold tracking-tight text-foreground">
@@ -115,12 +83,7 @@ import { ReviewsSection } from '@/components/reviews/ReviewsSection';
               <li>3. Custom 5 to 10 step clinical practice roadmap</li>
             </ul>
           </div>
-          <a
-            href="/practice?modal=diagnosis"
-            class="btn-tactile inline-flex h-11 items-center justify-center rounded-lg border border-primary bg-card px-5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5"
-          >
-            Unlock Diagnosis · ৳50
-          </a>
+          <HomePricingCta plan="diagnosis" defaultLocale="en" client:load />
         </div>
 
         <div class="flex flex-col justify-between gap-5 rounded-xl border-2 border-primary bg-card p-6">
@@ -142,12 +105,7 @@ import { ReviewsSection } from '@/components/reviews/ReviewsSection';
               <li>3. Bangladeshi Bangla TTS cues &amp; live AI recalibration</li>
             </ul>
           </div>
-          <a
-            href="/practice?modal=subscription"
-            class="btn-tactile inline-flex h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-          >
-            Subscribe · 60 Sessions for ৳299/mo
-          </a>
+          <HomePricingCta plan="subscription" defaultLocale="en" client:load />
         </div>
       </div>
     </div>

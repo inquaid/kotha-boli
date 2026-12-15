@@ -1,4 +1,6 @@
 ---
+import { HomePreviewLink } from '@/components/home/HomeAuthComponents';
+
 const sampleWords = [
   { spoken: 'ধাত', expected: 'ভাত', easy: 'ধা', steps: ['ভ', 'ভু', 'ভো', 'ভা', 'ভাত'] },
   { spoken: 'গানি', expected: 'পানি', easy: 'নি', steps: ['প', 'পু', 'পো', 'পা', 'পানি'] },
@@ -91,9 +93,7 @@ const sampleWords = [
 
     <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
       <span>1 word per session · recalibrates after every attempt</span>
-      <a href="/practice" class="font-semibold text-primary hover:underline">
-        Try now &rarr;
-      </a>
+      <HomePreviewLink defaultLocale="en" client:load />
     </div>
   </div>
 </div>
