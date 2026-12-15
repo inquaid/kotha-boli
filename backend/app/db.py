@@ -26,8 +26,8 @@ engine = _build_engine()
 
 
 def utc_now() -> datetime:
-    """Return timezone-naive UTC timestamp safe across PostgreSQL and SQLite."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    """Return timezone-aware UTC timestamp required by SQLModel/PostgreSQL."""
+    return datetime.now(timezone.utc)
 
 
 class User(SQLModel, table=True):

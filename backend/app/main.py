@@ -2,7 +2,7 @@
 
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 from typing import Annotated
@@ -232,12 +232,21 @@ class CreateReviewRequest(BaseModel):
     role: str = Field(default="patient", max_length=24)
 
 
+def _as_utc(dt: datetime) -> datetime:
+    """Normalize DB timestamps (aware in PostgreSQL, naive in SQLite) to UTC."""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
 def _format_entitlements(
     ent: Entitlement, session: Session
 ) -> tuple[DiagnosisEntitlementResponse, SubscriptionStateResponse]:
     now = utc_now()
     status = ent.subscription_status
-    if status == "active" and ent.subscription_expires_at and ent.subscription_expires_at <= now:
+    if (
+        status == "active"
+        and ent.subscription_expires_at
+        and _as_utc(ent.subscription_expires_at) <= now
+    ):
         ent.subscription_status = "expired"
         session.add(ent)
         session.commit()
