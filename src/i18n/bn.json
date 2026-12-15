@@ -210,5 +210,6 @@
   "reviews.commentLabel": "আপনার মন্তব্য",
   "reviews.commentPlaceholder": "ডায়াগনোসিস বা অনুশীলন সেশন সম্পর্কে লিখুন...",
   "reviews.submitBtn": "রিভিউ প্রকাশ করুন",
-  "reviews.submittedToast": "ধন্যবাদ! আপনার রিভিউ প্রকাশিত হয়েছে।"
+  "reviews.submittedToast": "ধন্যবাদ! আপনার রিভিউ প্রকাশিত হয়েছে।",
+  "reviews.signInFirstHint": "আপনার অ্যাকাউন্ট থেকে রিভিউ প্রকাশ করতে অনুগ্রহ করে প্রথমে লগইন করুন।"
 }

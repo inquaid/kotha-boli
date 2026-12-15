@@ -65,7 +65,7 @@ export function ReviewsSection({ defaultLocale = 'en' }: ReviewsSectionProps) {
             onClick={() => {
               const current = loadAppState();
               if (!current.auth.token) {
-                setLoginHint(translate(defaultLocale, 'billing.signInFirstHint'));
+                setLoginHint(translate(defaultLocale, 'reviews.signInFirstHint'));
                 setLoginModalOpen(true);
                 return;
               }

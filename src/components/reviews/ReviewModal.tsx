@@ -51,7 +51,7 @@ export function ReviewModal({
     const current = loadAppState();
     if (!current.auth.token || !current.auth.user) {
       onOpenChange(false);
-      onRequireLogin(translate(locale, 'billing.signInFirstHint'));
+      onRequireLogin(translate(locale, 'reviews.signInFirstHint'));
       return;
     }
 

@@ -210,5 +210,6 @@
   "reviews.commentLabel": "Your review",
   "reviews.commentPlaceholder": "Share how the diagnosis or therapy sessions helped...",
   "reviews.submitBtn": "Post Review",
-  "reviews.submittedToast": "Thank you! Your review has been published."
+  "reviews.submittedToast": "Thank you! Your review has been published.",
+  "reviews.signInFirstHint": "Sign in first so your review is published under your account."
 }

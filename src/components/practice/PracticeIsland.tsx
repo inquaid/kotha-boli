@@ -654,7 +654,9 @@ export function PracticeIsland() {
         open={reviewOpen}
         onOpenChange={setReviewOpen}
         locale={locale}
-        onRequireLogin={(hint) => openLoginWithHint(hint, 'review')}
+        onRequireLogin={(_hint) =>
+          openLoginWithHint(translate(locale, 'reviews.signInFirstHint'), 'review')
+        }
         onSubmitted={(next) => setAppState(next)}
       />
     </section>
