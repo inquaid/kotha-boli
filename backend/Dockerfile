@@ -23,13 +23,13 @@ WORKDIR /app
 # Use BuildKit cache and conservative concurrency so multi-hundred-MB CUDA wheels don't time out
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --system \
-    "torch>=2.7.0" --index-url https://download.pytorch.org/whl/cu126
+    "torch>=2.7.0" --index-url https://download.pytorch.org/whl/cu128
 
 COPY pyproject.toml .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --system \
     --index-strategy unsafe-best-match \
-    --extra-index-url https://download.pytorch.org/whl/cu126 \
+    --extra-index-url https://download.pytorch.org/whl/cu128 \
     "setuptools>=79.0.0" \
     "fastapi>=0.115.0" \
     "uvicorn[standard]>=0.32.0" \
