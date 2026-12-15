@@ -126,6 +126,31 @@ export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export type SubscriptionStatus = 'inactive' | 'active' | 'expired';
 
+export type MobileBankingMethod = 'bkash' | 'nagad' | 'rocket';
+
+export type PaymentPackageType = 'diagnosis' | 'subscription';
+
+export type PaymentStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PaymentRequestItem {
+  id: string;
+  userId: string;
+  username: string;
+  userName: string;
+  phone?: string | null;
+  email?: string | null;
+  packageType: PaymentPackageType;
+  amountBdt: number;
+  paymentMethod: MobileBankingMethod;
+  merchantNumber: string;
+  senderNumber?: string | null;
+  txId: string;
+  status: PaymentStatus;
+  adminNote?: string | null;
+  createdAt: string;
+  reviewedAt?: string | null;
+}
+
 export type ReviewRole = 'patient' | 'caregiver' | 'therapist';
 
 export interface UserAccount {
@@ -173,6 +198,7 @@ export interface AdminSummary {
   pendingCount: number;
   approvedCount: number;
   rejectedCount: number;
+  pendingPaymentsCount: number;
   diagnosisPaidCount: number;
   diagnosisRevenueBdt: number;
   activeSubscriptionsCount: number;
@@ -184,6 +210,7 @@ export interface AdminSummary {
 export interface AdminOverviewData {
   summary: AdminSummary;
   users: AdminUserRecord[];
+  paymentRequests: PaymentRequestItem[];
   sessionLogs: AdminSessionLog[];
   reviews: ReviewItem[];
 }
@@ -198,6 +225,7 @@ export interface DiagnosisEntitlement {
   feeBdt: number;
   paidAt?: string | null;
   txRef?: string | null;
+  latestPayment?: PaymentRequestItem | null;
 }
 
 export interface SubscriptionState {
@@ -210,6 +238,7 @@ export interface SubscriptionState {
   startedAt?: string | null;
   expiresAt?: string | null;
   txRef?: string | null;
+  latestPayment?: PaymentRequestItem | null;
 }
 
 export interface ReviewItem {

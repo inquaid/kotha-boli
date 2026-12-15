@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   BarChart3,
   CheckCircle2,
+  Clock,
   KeyRound,
   Languages,
   Lock,
@@ -42,9 +43,11 @@ import { translate } from '@/i18n';
 import {
   ASR_API_BASE,
   consumeTherapySessionApi,
+  fetchCurrentSession,
 } from '@/lib/api-client';
 import {
   APP_STATE_EVENT,
+  applyAuthenticatedSession,
   loadAppState,
   resetAppState,
   saveAppState,
@@ -123,6 +126,7 @@ export function PracticeIsland() {
   const [pendingEntryModal, setPendingEntryModal] = useState<BillingMode | null>(
     null,
   );
+  const [refreshingBilling, setRefreshingBilling] = useState(false);
 
   useEffect(() => {
     setHydrated(true);
@@ -140,6 +144,17 @@ export function PracticeIsland() {
       setSelectedWordId((prev) => prev ?? firstWord?.id);
     };
     syncFromStore();
+
+    const initial = loadAppState();
+    if (initial.auth.token) {
+      void fetchCurrentSession(initial.auth.token).then((fresh) => {
+        if (!fresh) return;
+        const latest = loadAppState();
+        const synced = applyAuthenticatedSession(latest, fresh);
+        setAppState(synced);
+        saveAppState(synced);
+      });
+    }
 
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -182,6 +197,23 @@ export function PracticeIsland() {
     setLoginHint(hint);
     setPostLoginTarget(target);
     setLoginOpen(true);
+  };
+
+  const handleRefreshBillingStatus = async () => {
+    const token = appState.auth.token;
+    if (!token) return;
+    setRefreshingBilling(true);
+    try {
+      const fresh = await fetchCurrentSession(token);
+      if (fresh) {
+        const latest = loadAppState();
+        const synced = applyAuthenticatedSession(latest, fresh);
+        updateState(synced);
+        toast.success(translate(locale, 'billing.statusRefreshedToast'));
+      }
+    } finally {
+      setRefreshingBilling(false);
+    }
   };
 
   const activePatient =
@@ -492,6 +524,15 @@ export function PracticeIsland() {
                   <CheckCircle2 aria-hidden="true" />
                   <span>{translate(locale, 'diagnosis.paidBadge')}</span>
                 </Badge>
+              ) : appState.diagnosis.latestPayment?.status === 'pending' ? (
+                <Badge className="bg-cue-surface text-cue-foreground">
+                  <Clock aria-hidden="true" />
+                  <span>
+                    {translate(locale, 'billing.pendingStatusBadge', {
+                      txId: appState.diagnosis.latestPayment.txId,
+                    })}
+                  </span>
+                </Badge>
               ) : (
                 <Badge
                   variant="secondary"
@@ -511,6 +552,15 @@ export function PracticeIsland() {
                     })}
                   </span>
                 </Badge>
+              ) : appState.subscription.latestPayment?.status === 'pending' ? (
+                <Badge className="bg-cue-surface text-cue-foreground">
+                  <Clock aria-hidden="true" />
+                  <span>
+                    {translate(locale, 'billing.pendingStatusBadge', {
+                      txId: appState.subscription.latestPayment.txId,
+                    })}
+                  </span>
+                </Badge>
               ) : (
                 <Badge variant="outline">
                   {translate(locale, 'subscription.inactiveBadge')}
@@ -518,7 +568,8 @@ export function PracticeIsland() {
               )}
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {!appState.diagnosis.paid ? (
+              {!appState.diagnosis.paid &&
+              appState.diagnosis.latestPayment?.status !== 'pending' ? (
                 <Button
                   type="button"
                   size="xs"
@@ -528,16 +579,29 @@ export function PracticeIsland() {
                   {translate(locale, 'diagnosis.unlockBtn')}
                 </Button>
               ) : null}
-              <Button
-                type="button"
-                size="xs"
-                variant={isSubActive ? 'ghost' : 'default'}
-                onClick={() => openBilling('subscription')}
-              >
-                {isSubActive
-                  ? translate(locale, 'subscription.manageBtn')
-                  : translate(locale, 'subscription.subscribeBtn')}
-              </Button>
+              {!isSubActive &&
+              appState.subscription.latestPayment?.status === 'pending' ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={refreshingBilling}
+                  onClick={() => void handleRefreshBillingStatus()}
+                >
+                  {translate(locale, 'billing.checkStatusBtn')}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant={isSubActive ? 'ghost' : 'default'}
+                  onClick={() => openBilling('subscription')}
+                >
+                  {isSubActive
+                    ? translate(locale, 'subscription.manageBtn')
+                    : translate(locale, 'subscription.subscribeBtn')}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -636,7 +700,10 @@ export function PracticeIsland() {
             latestRecording={latestRecording}
             scanWords={currentScanWords}
             diagnosisPaid={appState.diagnosis.paid}
+            diagnosisPayment={appState.diagnosis.latestPayment}
+            refreshingBilling={refreshingBilling}
             onOpenDiagnosisBilling={() => openBilling('diagnosis')}
+            onRefreshBillingStatus={() => void handleRefreshBillingStatus()}
             onAnalyzeSpeech={handleAnalyzeSpeech}
             onSelectWord={handleSelectWord}
             onResetDemo={handleResetDemo}
@@ -649,7 +716,9 @@ export function PracticeIsland() {
             selectedWord={selectedWord}
             hasAnotherWord={Boolean(nextUnmasteredWord)}
             subscription={appState.subscription}
+            refreshingBilling={refreshingBilling}
             onOpenSubscriptionBilling={() => openBilling('subscription')}
+            onRefreshBillingStatus={() => void handleRefreshBillingStatus()}
             onOpenReviewModal={() => setReviewOpen(true)}
             onRecordAttempt={handleRecordAttempt}
             onSwitchToNextWord={() => {
@@ -669,7 +738,9 @@ export function PracticeIsland() {
             recordings={patientRecordings}
             diagnosis={appState.diagnosis}
             subscription={appState.subscription}
+            refreshingBilling={refreshingBilling}
             onOpenBilling={openBilling}
+            onRefreshBillingStatus={() => void handleRefreshBillingStatus()}
           />
         </TabsContent>
       </Tabs>

@@ -30,6 +30,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { PaymentStatusNotice } from '@/components/billing/PaymentStatusNotice';
 import { AudioCueButton } from '@/components/practice/AudioCueButton';
 import {
   DEFAULT_PROMPT_SENTENCES,
@@ -40,6 +41,7 @@ import { ASR_API_BASE } from '@/lib/api-client';
 import type {
   Locale,
   MispronouncedWordItem,
+  PaymentRequestItem,
   SpeechInputMode,
   SpeechRecordingSummary,
 } from '@/types/kotha-boli';
@@ -68,7 +70,10 @@ interface SpeakFirstPanelProps {
   latestRecording?: SpeechRecordingSummary;
   scanWords: MispronouncedWordItem[];
   diagnosisPaid: boolean;
+  diagnosisPayment?: PaymentRequestItem | null;
+  refreshingBilling?: boolean;
   onOpenDiagnosisBilling: () => void;
+  onRefreshBillingStatus?: () => void;
   onAnalyzeSpeech: (payload: {
     mode: SpeechInputMode;
     spokenText: string;
@@ -83,7 +88,10 @@ export function SpeakFirstPanel({
   latestRecording,
   scanWords,
   diagnosisPaid,
+  diagnosisPayment,
+  refreshingBilling = false,
   onOpenDiagnosisBilling,
+  onRefreshBillingStatus,
   onAnalyzeSpeech,
   onSelectWord,
   onResetDemo,
@@ -687,17 +695,30 @@ export function SpeakFirstPanel({
                       {translate(locale, 'diagnosis.unlockCardDesc')}
                     </p>
                   </div>
-                  <div>
-                    <Button
-                      type="button"
-                      size="lg"
-                      onClick={onOpenDiagnosisBilling}
-                      className="btn-tactile"
-                    >
-                      <Lock data-icon="inline-start" aria-hidden="true" />
-                      <span>{translate(locale, 'diagnosis.unlockBtn')}</span>
-                    </Button>
-                  </div>
+                  {diagnosisPayment &&
+                  (diagnosisPayment.status === 'pending' ||
+                    diagnosisPayment.status === 'rejected') ? (
+                    <PaymentStatusNotice
+                      payment={diagnosisPayment}
+                      locale={locale}
+                      refreshing={refreshingBilling}
+                      onRetry={onOpenDiagnosisBilling}
+                      onRefresh={() => onRefreshBillingStatus?.()}
+                      retryLabel={translate(locale, 'diagnosis.unlockBtn')}
+                    />
+                  ) : (
+                    <div>
+                      <Button
+                        type="button"
+                        size="lg"
+                        onClick={onOpenDiagnosisBilling}
+                        className="btn-tactile"
+                      >
+                        <Lock data-icon="inline-start" aria-hidden="true" />
+                        <span>{translate(locale, 'diagnosis.unlockBtn')}</span>
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

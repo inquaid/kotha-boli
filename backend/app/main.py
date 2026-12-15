@@ -27,10 +27,12 @@ from app.auth import (
 from app.compare import align_bangla_sentences
 from app.db import (
     DIAGNOSIS_FEE_BDT,
+    MOBILE_BANKING_NUMBER,
     SUBSCRIPTION_FEE_BDT,
     SUBSCRIPTION_PLAN_ID,
     SUBSCRIPTION_SESSIONS_LIMIT,
     Entitlement,
+    PaymentRequest,
     Review,
     SessionConsumption,
     User,
@@ -175,11 +177,31 @@ class UserProfileResponse(BaseModel):
     reviewed_at: str | None = None
 
 
+class PaymentRequestResponse(BaseModel):
+    id: str
+    user_id: str
+    username: str
+    user_name: str
+    phone: str | None = None
+    email: str | None = None
+    package_type: str
+    amount_bdt: int
+    payment_method: str
+    merchant_number: str
+    sender_number: str | None = None
+    tx_id: str
+    status: str
+    admin_note: str | None = None
+    created_at: str
+    reviewed_at: str | None = None
+
+
 class DiagnosisEntitlementResponse(BaseModel):
     paid: bool
     fee_bdt: int
     paid_at: str | None = None
     tx_ref: str | None = None
+    latest_payment: PaymentRequestResponse | None = None
 
 
 class SubscriptionStateResponse(BaseModel):
@@ -192,6 +214,13 @@ class SubscriptionStateResponse(BaseModel):
     started_at: str | None = None
     expires_at: str | None = None
     tx_ref: str | None = None
+    latest_payment: PaymentRequestResponse | None = None
+
+
+class PaymentSubmissionResponse(BaseModel):
+    payment: PaymentRequestResponse
+    diagnosis: DiagnosisEntitlementResponse
+    subscription: SubscriptionStateResponse
 
 
 class AuthSessionResponse(BaseModel):
@@ -224,8 +253,9 @@ class RegisterRequest(BaseModel):
 
 
 class CheckoutRequest(BaseModel):
-    tx_ref: str | None = Field(default=None, max_length=80)
+    tx_ref: str = Field(..., min_length=4, max_length=80)
     payment_method: str = Field(default="bkash", max_length=32)
+    sender_number: str | None = Field(default=None, max_length=32)
 
 
 class ConsumeSessionRequest(BaseModel):
@@ -278,6 +308,7 @@ class AdminSummaryResponse(BaseModel):
     pending_count: int
     approved_count: int
     rejected_count: int
+    pending_payments_count: int = 0
     diagnosis_paid_count: int
     diagnosis_revenue_bdt: int
     active_subscriptions_count: int
@@ -289,6 +320,7 @@ class AdminSummaryResponse(BaseModel):
 class AdminOverviewResponse(BaseModel):
     summary: AdminSummaryResponse
     users: list[AdminUserRecordResponse]
+    payment_requests: list[PaymentRequestResponse] = []
     session_logs: list[AdminSessionLogResponse]
     reviews: list[ReviewItemResponse]
 
@@ -316,6 +348,27 @@ def _format_user(user: User) -> UserProfileResponse:
     )
 
 
+def _format_payment(payment: PaymentRequest, user: User | None) -> PaymentRequestResponse:
+    return PaymentRequestResponse(
+        id=payment.id,
+        user_id=payment.user_id,
+        username=user.username if user else payment.user_id,
+        user_name=user.name if user else payment.user_id,
+        phone=user.phone if user else None,
+        email=user.email if user else None,
+        package_type=payment.package_type,
+        amount_bdt=payment.amount_bdt,
+        payment_method=payment.payment_method,
+        merchant_number=payment.merchant_number,
+        sender_number=payment.sender_number,
+        tx_id=payment.tx_id,
+        status=payment.status,
+        admin_note=payment.admin_note,
+        created_at=_as_utc(payment.created_at).isoformat(),
+        reviewed_at=_as_utc(payment.reviewed_at).isoformat() if payment.reviewed_at else None,
+    )
+
+
 def _format_entitlements(
     ent: Entitlement, session: Session
 ) -> tuple[DiagnosisEntitlementResponse, SubscriptionStateResponse]:
@@ -332,6 +385,24 @@ def _format_entitlements(
         session.refresh(ent)
         status = "expired"
 
+    owner = session.get(User, ent.user_id)
+    latest_diag_pay = session.exec(
+        select(PaymentRequest)
+        .where(
+            PaymentRequest.user_id == ent.user_id,
+            PaymentRequest.package_type == "diagnosis",
+        )
+        .order_by(PaymentRequest.created_at.desc())
+    ).first()
+    latest_sub_pay = session.exec(
+        select(PaymentRequest)
+        .where(
+            PaymentRequest.user_id == ent.user_id,
+            PaymentRequest.package_type == "subscription",
+        )
+        .order_by(PaymentRequest.created_at.desc())
+    ).first()
+
     remaining = max(0, ent.sessions_limit - ent.sessions_used) if status == "active" else 0
     return (
         DiagnosisEntitlementResponse(
@@ -339,6 +410,7 @@ def _format_entitlements(
             fee_bdt=ent.diagnosis_fee_bdt,
             paid_at=ent.diagnosis_paid_at.isoformat() if ent.diagnosis_paid_at else None,
             tx_ref=ent.diagnosis_tx_ref,
+            latest_payment=_format_payment(latest_diag_pay, owner) if latest_diag_pay else None,
         ),
         SubscriptionStateResponse(
             status=status,
@@ -354,6 +426,7 @@ def _format_entitlements(
             if ent.subscription_expires_at
             else None,
             tx_ref=ent.subscription_tx_ref,
+            latest_payment=_format_payment(latest_sub_pay, owner) if latest_sub_pay else None,
         ),
     )
 
@@ -593,6 +666,14 @@ def admin_overview(
         for c in consumptions
     ]
 
+    all_payments = session.exec(
+        select(PaymentRequest).order_by(PaymentRequest.created_at.desc())
+    ).all()
+    payment_items = [
+        _format_payment(p, user_by_id.get(p.user_id)) for p in all_payments
+    ]
+    pending_payments_count = sum(1 for p in all_payments if p.status == "pending")
+
     reviews = session.exec(select(Review).order_by(Review.created_at.desc())).all()
     review_items = [
         ReviewItemResponse(
@@ -614,6 +695,7 @@ def admin_overview(
             pending_count=pending_count,
             approved_count=approved_count,
             rejected_count=rejected_count,
+            pending_payments_count=pending_payments_count,
             diagnosis_paid_count=diagnosis_paid_count,
             diagnosis_revenue_bdt=diagnosis_paid_count * DIAGNOSIS_FEE_BDT,
             active_subscriptions_count=active_subscriptions_count,
@@ -622,6 +704,7 @@ def admin_overview(
             total_reviews=len(review_items),
         ),
         users=user_records,
+        payment_requests=payment_items,
         session_logs=session_logs,
         reviews=review_items,
     )
@@ -684,49 +767,149 @@ def admin_delete_review(
     return {"status": "deleted", "id": review_id}
 
 
-@app.post("/billing/diagnosis", response_model=DiagnosisEntitlementResponse)
+def _submit_payment_request(
+    package_type: str,
+    amount_bdt: int,
+    body: CheckoutRequest,
+    user: User,
+    ent: Entitlement,
+    session: Session,
+) -> PaymentSubmissionResponse:
+    """Create a pending manual mobile banking verification request for admin review."""
+    method = body.payment_method.strip().lower()
+    if method not in {"bkash", "nagad", "rocket"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Payment method must be bkash, nagad, or rocket.",
+        )
+    tx_id = body.tx_ref.strip()
+    if len(tx_id) < 4:
+        raise HTTPException(
+            status_code=422,
+            detail="Please enter your mobile banking Transaction ID (at least 4 characters).",
+        )
+
+    existing_pending = session.exec(
+        select(PaymentRequest).where(
+            PaymentRequest.user_id == user.id,
+            PaymentRequest.package_type == package_type,
+            PaymentRequest.status == "pending",
+        )
+    ).first()
+    if existing_pending is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Payment TrxID {existing_pending.tx_id} is already waiting for admin verification.",
+        )
+
+    sender = normalize_phone(body.sender_number or user.phone or "") or None
+    payment = PaymentRequest(
+        user_id=user.id,
+        package_type=package_type,
+        amount_bdt=amount_bdt,
+        payment_method=method,
+        merchant_number=MOBILE_BANKING_NUMBER,
+        sender_number=sender,
+        tx_id=tx_id,
+        status="pending",
+    )
+    session.add(payment)
+    session.commit()
+    session.refresh(payment)
+    diag, sub = _format_entitlements(ent, session)
+    return PaymentSubmissionResponse(
+        payment=_format_payment(payment, user),
+        diagnosis=diag,
+        subscription=sub,
+    )
+
+
+@app.post("/admin/payments/{payment_id}/approve", response_model=PaymentRequestResponse)
+def admin_approve_payment(
+    payment_id: str,
+    body: AdminDecisionRequest | None = None,
+    _admin: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> PaymentRequestResponse:
+    """Verify a user's mobile banking Transaction ID and unlock diagnosis or subscription."""
+    payment = session.get(PaymentRequest, payment_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment request not found")
+
+    user, ent = _get_user_and_entitlement(payment.user_id, session)
+    now = utc_now()
+    payment.status = "approved"
+    payment.admin_note = body.note.strip() if body and body.note else None
+    payment.reviewed_at = now
+
+    if payment.package_type == "diagnosis":
+        ent.diagnosis_paid = True
+        ent.diagnosis_fee_bdt = DIAGNOSIS_FEE_BDT
+        ent.diagnosis_paid_at = now
+        ent.diagnosis_tx_ref = f"{payment.payment_method.upper()}:{payment.tx_id}"
+    else:
+        ent.subscription_status = "active"
+        ent.subscription_plan = SUBSCRIPTION_PLAN_ID
+        ent.subscription_fee_bdt = SUBSCRIPTION_FEE_BDT
+        ent.sessions_limit = SUBSCRIPTION_SESSIONS_LIMIT
+        ent.sessions_used = 0
+        ent.subscription_started_at = now
+        ent.subscription_expires_at = now + timedelta(days=30)
+        ent.subscription_tx_ref = f"{payment.payment_method.upper()}:{payment.tx_id}"
+
+    session.add(payment)
+    session.add(ent)
+    session.commit()
+    session.refresh(payment)
+    return _format_payment(payment, user)
+
+
+@app.post("/admin/payments/{payment_id}/reject", response_model=PaymentRequestResponse)
+def admin_reject_payment(
+    payment_id: str,
+    body: AdminDecisionRequest | None = None,
+    _admin: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> PaymentRequestResponse:
+    """Reject a payment request if Transaction ID cannot be matched; keeps access locked."""
+    payment = session.get(PaymentRequest, payment_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment request not found")
+
+    user, _ = _get_user_and_entitlement(payment.user_id, session)
+    payment.status = "rejected"
+    payment.admin_note = (
+        body.note.strip()
+        if body and body.note
+        else "Transaction ID did not match mobile banking statement."
+    )
+    payment.reviewed_at = utc_now()
+    session.add(payment)
+    session.commit()
+    session.refresh(payment)
+    return _format_payment(payment, user)
+
+
+@app.post("/billing/diagnosis", response_model=PaymentSubmissionResponse)
 def unlock_diagnosis(
     body: CheckoutRequest,
     claims: dict = Depends(get_required_token_payload),
     session: Session = Depends(get_session),
-) -> DiagnosisEntitlementResponse:
-    """Record 50 BDT one-time diagnosis unlock for the authenticated user."""
-    _, ent = _get_user_and_entitlement(str(claims["sub"]), session)
-    tx_ref = (body.tx_ref or "").strip() or f"DIAG-{uuid.uuid4().hex[:8].upper()}"
-    ent.diagnosis_paid = True
-    ent.diagnosis_fee_bdt = DIAGNOSIS_FEE_BDT
-    ent.diagnosis_paid_at = utc_now()
-    ent.diagnosis_tx_ref = f"{body.payment_method.upper()}:{tx_ref}"
-    session.add(ent)
-    session.commit()
-    session.refresh(ent)
-    diag, _ = _format_entitlements(ent, session)
-    return diag
+) -> PaymentSubmissionResponse:
+    """Submit a 50 BDT mobile banking payment request for admin verification."""
+    user, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    return _submit_payment_request("diagnosis", DIAGNOSIS_FEE_BDT, body, user, ent, session)
 
 
-@app.post("/billing/subscribe", response_model=SubscriptionStateResponse)
+@app.post("/billing/subscribe", response_model=PaymentSubmissionResponse)
 def activate_subscription(
     body: CheckoutRequest,
     claims: dict = Depends(get_required_token_payload),
     session: Session = Depends(get_session),
-) -> SubscriptionStateResponse:
-    """Activate 299 BDT / 30-day / 60-session therapy subscription."""
-    _, ent = _get_user_and_entitlement(str(claims["sub"]), session)
-    now = utc_now()
-    tx_ref = (body.tx_ref or "").strip() or f"SUB-{uuid.uuid4().hex[:8].upper()}"
-    ent.subscription_status = "active"
-    ent.subscription_plan = SUBSCRIPTION_PLAN_ID
-    ent.subscription_fee_bdt = SUBSCRIPTION_FEE_BDT
-    ent.sessions_limit = SUBSCRIPTION_SESSIONS_LIMIT
-    ent.sessions_used = 0
-    ent.subscription_started_at = now
-    ent.subscription_expires_at = now + timedelta(days=30)
-    ent.subscription_tx_ref = f"{body.payment_method.upper()}:{tx_ref}"
-    session.add(ent)
-    session.commit()
-    session.refresh(ent)
-    _, sub = _format_entitlements(ent, session)
-    return sub
+) -> PaymentSubmissionResponse:
+    """Submit a 299 BDT / 60-session mobile banking payment request for admin verification."""
+    user, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    return _submit_payment_request("subscription", SUBSCRIPTION_FEE_BDT, body, user, ent, session)
 
 
 @app.post("/therapy/session/consume", response_model=SubscriptionStateResponse)

@@ -6,6 +6,9 @@ import type {
   AdminUserRecord,
   ApprovalStatus,
   DiagnosisEntitlement,
+  MobileBankingMethod,
+  PaymentPackageType,
+  PaymentRequestItem,
   RegisterPendingResult,
   ReviewItem,
   ReviewRole,
@@ -18,9 +21,17 @@ export const ASR_API_BASE = (
   import.meta.env.PUBLIC_ASR_API_URL || 'http://localhost:8000'
 ).replace(/\/$/, '');
 
+export const MOBILE_BANKING_NUMBER = '01320356909';
+
 export interface AuthApiResponse {
   token: string;
   user: UserAccount;
+  diagnosis: DiagnosisEntitlement;
+  subscription: SubscriptionState;
+}
+
+export interface PaymentSubmissionResult {
+  payment: PaymentRequestItem;
   diagnosis: DiagnosisEntitlement;
   subscription: SubscriptionState;
 }
@@ -41,11 +52,31 @@ interface RawUserPayload {
   reviewed_at?: string | null;
 }
 
+interface RawPaymentPayload {
+  id: string;
+  user_id: string;
+  username: string;
+  user_name: string;
+  phone?: string | null;
+  email?: string | null;
+  package_type: PaymentPackageType;
+  amount_bdt: number;
+  payment_method: MobileBankingMethod;
+  merchant_number: string;
+  sender_number?: string | null;
+  tx_id: string;
+  status: 'pending' | 'approved' | 'rejected';
+  admin_note?: string | null;
+  created_at: string;
+  reviewed_at?: string | null;
+}
+
 interface RawDiagnosisPayload {
   paid: boolean;
   fee_bdt: number;
   paid_at?: string | null;
   tx_ref?: string | null;
+  latest_payment?: RawPaymentPayload | null;
 }
 
 interface RawSubscriptionPayload {
@@ -58,6 +89,7 @@ interface RawSubscriptionPayload {
   started_at?: string | null;
   expires_at?: string | null;
   tx_ref?: string | null;
+  latest_payment?: RawPaymentPayload | null;
 }
 
 interface RawAuthPayload {
@@ -90,6 +122,7 @@ interface RawAdminOverviewPayload {
     pending_count: number;
     approved_count: number;
     rejected_count: number;
+    pending_payments_count?: number;
     diagnosis_paid_count: number;
     diagnosis_revenue_bdt: number;
     active_subscriptions_count: number;
@@ -102,6 +135,7 @@ interface RawAdminOverviewPayload {
     diagnosis: RawDiagnosisPayload;
     subscription: RawSubscriptionPayload;
   }>;
+  payment_requests?: RawPaymentPayload[];
   session_logs: Array<{
     id: string;
     user_id: string;
@@ -138,12 +172,34 @@ function mapUser(raw: RawUserPayload): UserAccount {
   };
 }
 
+function mapPayment(raw: RawPaymentPayload): PaymentRequestItem {
+  return {
+    id: raw.id,
+    userId: raw.user_id,
+    username: raw.username,
+    userName: raw.user_name,
+    phone: raw.phone ?? null,
+    email: raw.email ?? null,
+    packageType: raw.package_type,
+    amountBdt: raw.amount_bdt,
+    paymentMethod: raw.payment_method,
+    merchantNumber: raw.merchant_number,
+    senderNumber: raw.sender_number ?? null,
+    txId: raw.tx_id,
+    status: raw.status,
+    adminNote: raw.admin_note ?? null,
+    createdAt: raw.created_at,
+    reviewedAt: raw.reviewed_at ?? null,
+  };
+}
+
 function mapDiagnosis(raw: RawDiagnosisPayload): DiagnosisEntitlement {
   return {
     paid: raw.paid,
     feeBdt: raw.fee_bdt,
     paidAt: raw.paid_at ?? null,
     txRef: raw.tx_ref ?? null,
+    latestPayment: raw.latest_payment ? mapPayment(raw.latest_payment) : null,
   };
 }
 
@@ -158,6 +214,7 @@ function mapSubscription(raw: RawSubscriptionPayload): SubscriptionState {
     startedAt: raw.started_at ?? null,
     expiresAt: raw.expires_at ?? null,
     txRef: raw.tx_ref ?? null,
+    latestPayment: raw.latest_payment ? mapPayment(raw.latest_payment) : null,
   };
 }
 
@@ -185,6 +242,7 @@ function mapReview(raw: RawReviewPayload): ReviewItem {
 
 const OFFLINE_SENTINEL = '__OFFLINE_FALLBACK__';
 const OFFLINE_ACCOUNTS_KEY = 'kotha-boli-offline-accounts-v2';
+const OFFLINE_PAYMENTS_KEY = 'kotha-boli-offline-payments-v1';
 
 interface OfflineAccountEntry {
   password: string;
@@ -378,6 +436,60 @@ function isNetworkOrMissingRoute(err: unknown): boolean {
   );
 }
 
+function loadOfflinePayments(): PaymentRequestItem[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_PAYMENTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as PaymentRequestItem[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveOfflinePayments(payments: PaymentRequestItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(OFFLINE_PAYMENTS_KEY, JSON.stringify(payments));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+function enrichEntitlements(
+  entry: OfflineAccountEntry,
+  payments: PaymentRequestItem[],
+): { diagnosis: DiagnosisEntitlement; subscription: SubscriptionState } {
+  const latestDiag =
+    payments.find(
+      (p) => p.userId === entry.user.id && p.packageType === 'diagnosis',
+    ) ?? null;
+  const latestSub =
+    payments.find(
+      (p) => p.userId === entry.user.id && p.packageType === 'subscription',
+    ) ?? null;
+  return {
+    diagnosis: { ...entry.diagnosis, latestPayment: latestDiag },
+    subscription: { ...entry.subscription, latestPayment: latestSub },
+  };
+}
+
+function getOfflineAuthByToken(token: string): AuthApiResponse | null {
+  const uname = token.replace(/^offline-/, '');
+  const accounts = loadOfflineAccounts();
+  const matched = accounts.find((a) => a.user.username === uname);
+  if (!matched || matched.user.approvalStatus !== 'approved') return null;
+  const payments = loadOfflinePayments();
+  const { diagnosis, subscription } = enrichEntitlements(matched, payments);
+  return {
+    token: `offline-${matched.user.username}`,
+    user: matched.user,
+    diagnosis,
+    subscription,
+  };
+}
+
 export async function loginWithPassword(
   identifier: string,
   password: string,
@@ -414,11 +526,15 @@ export async function loginWithPassword(
         : '.';
       throw new Error(`Your registration was rejected${suffix}`);
     }
+    const { diagnosis, subscription } = enrichEntitlements(
+      matched,
+      loadOfflinePayments(),
+    );
     return {
       token: `offline-${matched.user.username}`,
       user: matched.user,
-      diagnosis: matched.diagnosis,
-      subscription: matched.subscription,
+      diagnosis,
+      subscription,
     };
   }
 }
@@ -521,7 +637,9 @@ export async function registerWithPassword(payload: {
 export async function fetchCurrentSession(
   token: string,
 ): Promise<AuthApiResponse | null> {
-  if (token.startsWith('offline-')) return null;
+  if (token.startsWith('offline-')) {
+    return getOfflineAuthByToken(token);
+  }
   try {
     const res = await fetchWithTimeout(`${ASR_API_BASE}/auth/me`, {
       method: 'GET',
@@ -546,89 +664,116 @@ function updateOfflineAccount(
   saveOfflineAccounts(updated);
 }
 
-export async function unlockDiagnosisApi(
+interface PaymentCheckoutPayload {
+  txRef: string;
+  paymentMethod: MobileBankingMethod;
+  senderNumber?: string;
+}
+
+async function submitPaymentRequestApi(
   token: string,
-  payload: { txRef?: string; paymentMethod: string },
-): Promise<DiagnosisEntitlement> {
+  packageType: PaymentPackageType,
+  payload: PaymentCheckoutPayload,
+): Promise<PaymentSubmissionResult> {
+  const cleanTxId = payload.txRef.trim();
+  if (cleanTxId.length < 4) {
+    throw new Error(
+      'Please enter your mobile banking Transaction ID (at least 4 characters).',
+    );
+  }
+
+  const endpoint =
+    packageType === 'diagnosis' ? '/billing/diagnosis' : '/billing/subscribe';
+
   if (!token.startsWith('offline-')) {
     try {
-      const res = await fetchWithTimeout(`${ASR_API_BASE}/billing/diagnosis`, {
+      const res = await fetchWithTimeout(`${ASR_API_BASE}${endpoint}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          tx_ref: payload.txRef,
+          tx_ref: cleanTxId,
           payment_method: payload.paymentMethod,
+          sender_number: payload.senderNumber?.trim() || null,
         }),
       });
-      return mapDiagnosis(
-        await parseApiResponse<RawDiagnosisPayload>(
-          res,
-          'Diagnosis checkout failed',
-        ),
-      );
+      const raw = await parseApiResponse<{
+        payment?: RawPaymentPayload;
+        diagnosis?: RawDiagnosisPayload;
+        subscription?: RawSubscriptionPayload;
+      }>(res, 'Payment submission failed');
+      if (!raw.payment || !raw.diagnosis || !raw.subscription) {
+        throw new Error(
+          'Backend billing verification endpoint is outdated. Please rebuild and restart the backend container.',
+        );
+      }
+      return {
+        payment: mapPayment(raw.payment),
+        diagnosis: mapDiagnosis(raw.diagnosis),
+        subscription: mapSubscription(raw.subscription),
+      };
     } catch (err) {
       if (!isNetworkOrMissingRoute(err)) throw err;
     }
   }
-  const ref =
-    payload.txRef?.trim() || `DIAG-${Date.now().toString(36).toUpperCase()}`;
-  const diag: DiagnosisEntitlement = {
-    paid: true,
-    feeBdt: 50,
-    paidAt: new Date().toISOString(),
-    txRef: `${payload.paymentMethod.toUpperCase()}:${ref}`,
+
+  const uname = token.replace(/^offline-/, '');
+  const accounts = loadOfflineAccounts();
+  const entry = accounts.find((a) => a.user.username === uname);
+  if (!entry) throw new Error('Account not found');
+
+  const existingPayments = loadOfflinePayments();
+  const pendingExisting = existingPayments.find(
+    (p) =>
+      p.userId === entry.user.id &&
+      p.packageType === packageType &&
+      p.status === 'pending',
+  );
+  if (pendingExisting) {
+    throw new Error(
+      `Payment TrxID ${pendingExisting.txId} is already waiting for admin verification.`,
+    );
+  }
+
+  const newPayment: PaymentRequestItem = {
+    id: `pay-${Date.now().toString(36)}`,
+    userId: entry.user.id,
+    username: entry.user.username,
+    userName: entry.user.name,
+    phone: entry.user.phone ?? null,
+    email: entry.user.email ?? null,
+    packageType,
+    amountBdt: packageType === 'diagnosis' ? 50 : 299,
+    paymentMethod: payload.paymentMethod,
+    merchantNumber: MOBILE_BANKING_NUMBER,
+    senderNumber:
+      normalizePhone(payload.senderNumber ?? '') || entry.user.phone || null,
+    txId: cleanTxId,
+    status: 'pending',
+    adminNote: null,
+    createdAt: new Date().toISOString(),
+    reviewedAt: null,
   };
-  updateOfflineAccount(token, (a) => ({ ...a, diagnosis: diag }));
-  return diag;
+  const nextPayments = [newPayment, ...existingPayments];
+  saveOfflinePayments(nextPayments);
+  const { diagnosis, subscription } = enrichEntitlements(entry, nextPayments);
+  return { payment: newPayment, diagnosis, subscription };
+}
+
+export async function unlockDiagnosisApi(
+  token: string,
+  payload: PaymentCheckoutPayload,
+): Promise<PaymentSubmissionResult> {
+  return submitPaymentRequestApi(token, 'diagnosis', payload);
 }
 
 export async function subscribePracticeApi(
   token: string,
-  payload: { txRef?: string; paymentMethod: string },
-): Promise<SubscriptionState> {
-  if (!token.startsWith('offline-')) {
-    try {
-      const res = await fetchWithTimeout(`${ASR_API_BASE}/billing/subscribe`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          tx_ref: payload.txRef,
-          payment_method: payload.paymentMethod,
-        }),
-      });
-      return mapSubscription(
-        await parseApiResponse<RawSubscriptionPayload>(
-          res,
-          'Subscription activation failed',
-        ),
-      );
-    } catch (err) {
-      if (!isNetworkOrMissingRoute(err)) throw err;
-    }
-  }
-  const now = new Date();
-  const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-  const ref =
-    payload.txRef?.trim() || `SUB-${Date.now().toString(36).toUpperCase()}`;
-  const sub: SubscriptionState = {
-    status: 'active',
-    planId: 'pack_60_monthly',
-    priceBdt: 299,
-    sessionsLimit: 60,
-    sessionsUsed: 0,
-    sessionsRemaining: 60,
-    startedAt: now.toISOString(),
-    expiresAt: expires.toISOString(),
-    txRef: `${payload.paymentMethod.toUpperCase()}:${ref}`,
-  };
-  updateOfflineAccount(token, (a) => ({ ...a, subscription: sub }));
-  return sub;
+  payload: PaymentCheckoutPayload,
+): Promise<PaymentSubmissionResult> {
+  return submitPaymentRequestApi(token, 'subscription', payload);
 }
 
 export async function consumeTherapySessionApi(
@@ -751,14 +896,18 @@ export async function submitReviewApi(
 
 function buildOfflineAdminOverview(): AdminOverviewData {
   const accounts = loadOfflineAccounts();
+  const payments = loadOfflinePayments();
   const appState = loadAppState();
   const reviews = appState.reviews.length > 0 ? appState.reviews : SEED_REVIEWS;
 
-  const users: AdminUserRecord[] = accounts.map((a) => ({
-    user: a.user,
-    diagnosis: a.diagnosis,
-    subscription: a.subscription,
-  }));
+  const users: AdminUserRecord[] = accounts.map((a) => {
+    const { diagnosis, subscription } = enrichEntitlements(a, payments);
+    return {
+      user: a.user,
+      diagnosis,
+      subscription,
+    };
+  });
 
   let pendingCount = 0;
   let approvedCount = 0;
@@ -779,6 +928,9 @@ function buildOfflineAdminOverview(): AdminOverviewData {
     }
   }
 
+  const pendingPaymentsCount = payments.filter(
+    (p) => p.status === 'pending',
+  ).length;
   const sessionLogs = accounts.flatMap((a) => a.sessionLogs);
 
   return {
@@ -787,6 +939,7 @@ function buildOfflineAdminOverview(): AdminOverviewData {
       pendingCount,
       approvedCount,
       rejectedCount,
+      pendingPaymentsCount,
       diagnosisPaidCount,
       diagnosisRevenueBdt: diagnosisPaidCount * 50,
       activeSubscriptionsCount,
@@ -795,6 +948,7 @@ function buildOfflineAdminOverview(): AdminOverviewData {
       totalReviews: reviews.length,
     },
     users,
+    paymentRequests: payments,
     sessionLogs,
     reviews,
   };
@@ -819,6 +973,7 @@ export async function fetchAdminOverviewApi(
           pendingCount: raw.summary.pending_count,
           approvedCount: raw.summary.approved_count,
           rejectedCount: raw.summary.rejected_count,
+          pendingPaymentsCount: raw.summary.pending_payments_count ?? 0,
           diagnosisPaidCount: raw.summary.diagnosis_paid_count,
           diagnosisRevenueBdt: raw.summary.diagnosis_revenue_bdt,
           activeSubscriptionsCount: raw.summary.active_subscriptions_count,
@@ -831,6 +986,7 @@ export async function fetchAdminOverviewApi(
           diagnosis: mapDiagnosis(u.diagnosis),
           subscription: mapSubscription(u.subscription),
         })),
+        paymentRequests: (raw.payment_requests ?? []).map(mapPayment),
         sessionLogs: raw.session_logs.map((l) => ({
           id: l.id,
           userId: l.user_id,
@@ -986,4 +1142,109 @@ export async function deleteReviewApi(
     ...current,
     reviews: current.reviews.filter((r) => r.id !== reviewId),
   });
+}
+
+async function decidePaymentApi(
+  token: string,
+  paymentId: string,
+  decision: 'approve' | 'reject',
+  note?: string,
+): Promise<PaymentRequestItem> {
+  if (!token.startsWith('offline-')) {
+    try {
+      const res = await fetchWithTimeout(
+        `${ASR_API_BASE}/admin/payments/${encodeURIComponent(paymentId)}/${decision}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ note: note || null }),
+        },
+      );
+      return mapPayment(
+        await parseApiResponse<RawPaymentPayload>(
+          res,
+          `Could not ${decision} payment`,
+        ),
+      );
+    } catch (err) {
+      if (!isNetworkOrMissingRoute(err)) throw err;
+    }
+  }
+
+  const now = new Date().toISOString();
+  const payments = loadOfflinePayments();
+  let updatedPayment: PaymentRequestItem | null = null;
+  const nextPayments = payments.map((p) => {
+    if (p.id !== paymentId) return p;
+    updatedPayment = {
+      ...p,
+      status: decision === 'approve' ? 'approved' : 'rejected',
+      adminNote:
+        note?.trim() ||
+        (decision === 'reject'
+          ? 'Transaction ID did not match mobile banking statement.'
+          : null),
+      reviewedAt: now,
+    };
+    return updatedPayment;
+  });
+  if (!updatedPayment) throw new Error('Payment request not found');
+  saveOfflinePayments(nextPayments);
+
+  const finalized: PaymentRequestItem = updatedPayment;
+  if (decision === 'approve') {
+    const accounts = loadOfflineAccounts();
+    const expires = new Date(
+      Date.now() + 30 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+    const nextAccounts = accounts.map((a) => {
+      if (a.user.id !== finalized.userId) return a;
+      if (finalized.packageType === 'diagnosis') {
+        return {
+          ...a,
+          diagnosis: {
+            paid: true,
+            feeBdt: 50,
+            paidAt: now,
+            txRef: `${finalized.paymentMethod.toUpperCase()}:${finalized.txId}`,
+          },
+        };
+      }
+      return {
+        ...a,
+        subscription: {
+          status: 'active' as const,
+          planId: 'pack_60_monthly' as const,
+          priceBdt: 299,
+          sessionsLimit: 60,
+          sessionsUsed: 0,
+          sessionsRemaining: 60,
+          startedAt: now,
+          expiresAt: expires,
+          txRef: `${finalized.paymentMethod.toUpperCase()}:${finalized.txId}`,
+        },
+      };
+    });
+    saveOfflineAccounts(nextAccounts);
+  }
+  return finalized;
+}
+
+export async function approvePaymentApi(
+  token: string,
+  paymentId: string,
+  note?: string,
+): Promise<PaymentRequestItem> {
+  return decidePaymentApi(token, paymentId, 'approve', note);
+}
+
+export async function rejectPaymentApi(
+  token: string,
+  paymentId: string,
+  note?: string,
+): Promise<PaymentRequestItem> {
+  return decidePaymentApi(token, paymentId, 'reject', note);
 }

@@ -1,5 +1,6 @@
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
-import { CheckCircle2, Lock, Sparkles } from 'lucide-react';
+import { CheckCircle2, Clock, Lock, Sparkles } from 'lucide-react';
+import { PaymentStatusNotice } from '@/components/billing/PaymentStatusNotice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -35,7 +36,9 @@ interface ProgressPanelProps {
   recordings: SpeechRecordingSummary[];
   diagnosis: DiagnosisEntitlement;
   subscription: SubscriptionState;
+  refreshingBilling?: boolean;
   onOpenBilling: (mode: 'diagnosis' | 'subscription') => void;
+  onRefreshBillingStatus?: () => void;
 }
 
 export function ProgressPanel({
@@ -45,7 +48,9 @@ export function ProgressPanel({
   recordings,
   diagnosis,
   subscription,
+  refreshingBilling = false,
   onOpenBilling,
+  onRefreshBillingStatus,
 }: ProgressPanelProps) {
   const masteredCount = words.filter((w) => w.mastered).length;
   const activeCount = words.length - masteredCount;
@@ -92,6 +97,15 @@ export function ProgressPanel({
                 <CheckCircle2 aria-hidden="true" />
                 <span>{translate(locale, 'diagnosis.paidBadge')}</span>
               </Badge>
+            ) : diagnosis.latestPayment?.status === 'pending' ? (
+              <Badge className="bg-cue-surface text-cue-foreground">
+                <Clock aria-hidden="true" />
+                <span>
+                  {translate(locale, 'billing.pendingStatusBadge', {
+                    txId: diagnosis.latestPayment.txId,
+                  })}
+                </span>
+              </Badge>
             ) : (
               <Button
                 type="button"
@@ -103,21 +117,61 @@ export function ProgressPanel({
                 <span>{translate(locale, 'diagnosis.unlockBtn')}</span>
               </Button>
             )}
-            <Button
-              type="button"
-              size="sm"
-              variant={isSubActive ? 'secondary' : 'default'}
-              onClick={() => onOpenBilling('subscription')}
-            >
-              <Sparkles data-icon="inline-start" aria-hidden="true" />
-              <span>
-                {isSubActive
-                  ? translate(locale, 'subscription.manageBtn')
-                  : translate(locale, 'subscription.subscribeBtn')}
-              </span>
-            </Button>
+            {!isSubActive && subscription.latestPayment?.status === 'pending' ? (
+              <Badge className="bg-cue-surface text-cue-foreground">
+                <Clock aria-hidden="true" />
+                <span>
+                  {translate(locale, 'billing.pendingStatusBadge', {
+                    txId: subscription.latestPayment.txId,
+                  })}
+                </span>
+              </Badge>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant={isSubActive ? 'secondary' : 'default'}
+                onClick={() => onOpenBilling('subscription')}
+              >
+                <Sparkles data-icon="inline-start" aria-hidden="true" />
+                <span>
+                  {isSubActive
+                    ? translate(locale, 'subscription.manageBtn')
+                    : translate(locale, 'subscription.subscribeBtn')}
+                </span>
+              </Button>
+            )}
           </div>
         </CardHeader>
+        {(!diagnosis.paid && diagnosis.latestPayment && diagnosis.latestPayment.status !== 'approved') ||
+        (!isSubActive && subscription.latestPayment && subscription.latestPayment.status !== 'approved') ? (
+          <CardContent className="flex flex-col gap-3 pb-0">
+            {!diagnosis.paid &&
+            diagnosis.latestPayment &&
+            diagnosis.latestPayment.status !== 'approved' ? (
+              <PaymentStatusNotice
+                payment={diagnosis.latestPayment}
+                locale={locale}
+                refreshing={refreshingBilling}
+                onRetry={() => onOpenBilling('diagnosis')}
+                onRefresh={() => onRefreshBillingStatus?.()}
+                retryLabel={translate(locale, 'diagnosis.unlockBtn')}
+              />
+            ) : null}
+            {!isSubActive &&
+            subscription.latestPayment &&
+            subscription.latestPayment.status !== 'approved' ? (
+              <PaymentStatusNotice
+                payment={subscription.latestPayment}
+                locale={locale}
+                refreshing={refreshingBilling}
+                onRetry={() => onOpenBilling('subscription')}
+                onRefresh={() => onRefreshBillingStatus?.()}
+                retryLabel={translate(locale, 'subscription.subscribeBtn')}
+              />
+            ) : null}
+          </CardContent>
+        ) : null}
         <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/25 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">

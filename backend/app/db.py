@@ -15,6 +15,7 @@ DIAGNOSIS_FEE_BDT = 50
 SUBSCRIPTION_FEE_BDT = 299
 SUBSCRIPTION_SESSIONS_LIMIT = 60
 SUBSCRIPTION_PLAN_ID = "pack_60_monthly"
+MOBILE_BANKING_NUMBER = "01320356909"
 
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./kothaboli_local.db")
 
@@ -73,6 +74,23 @@ class Entitlement(SQLModel, table=True):
     subscription_started_at: datetime | None = Field(default=None)
     subscription_expires_at: datetime | None = Field(default=None)
     subscription_tx_ref: str | None = Field(default=None, max_length=80)
+
+
+class PaymentRequest(SQLModel, table=True):
+    """Manual mobile banking (bKash/Nagad/Rocket) payment forwarded for admin verification."""
+
+    id: str = Field(default_factory=lambda: f"pay-{uuid.uuid4().hex[:10]}", primary_key=True)
+    user_id: str = Field(index=True, foreign_key="user.id")
+    package_type: str = Field(max_length=24)  # diagnosis | subscription
+    amount_bdt: int
+    payment_method: str = Field(max_length=16)  # bkash | nagad | rocket
+    merchant_number: str = Field(default=MOBILE_BANKING_NUMBER, max_length=32)
+    sender_number: str | None = Field(default=None, max_length=32)
+    tx_id: str = Field(max_length=80)
+    status: str = Field(default="pending", max_length=16)  # pending | approved | rejected
+    admin_note: str | None = Field(default=None, max_length=250)
+    created_at: datetime = Field(default_factory=utc_now)
+    reviewed_at: datetime | None = Field(default=None)
 
 
 class SessionConsumption(SQLModel, table=True):

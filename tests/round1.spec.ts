@@ -2,6 +2,16 @@ import { expect, test } from '@playwright/test';
 
 const routes = ['/', '/practice', '/therapist', '/admin'];
 
+// Keep E2E runs isolated in per-worker localStorage instead of mutating live production DBs.
+test.beforeEach(async ({ page }) => {
+  if (process.env.PLAYWRIGHT_USE_LIVE_API !== '1') {
+    await page.route(
+      /^https?:\/\/(api-kothaboli\.navojatralabs\.com|localhost:8000|127\.0\.0\.1:8000)\/.*/,
+      (route) => route.abort(),
+    );
+  }
+});
+
 for (const route of routes) {
   test(`route ${route} renders with zero horizontal overflow`, async ({ page }) => {
     const errors: string[] = [];
@@ -96,11 +106,12 @@ test('role-scoped navigation hides Patient/Therapist when signed out and isolate
   await expect(nav.getByRole('link', { name: 'Therapist' })).toHaveCount(0);
 });
 
-test('patient signs in, unlocks 50tk diagnosis, subscribes to 299tk 60-session pack, completes therapy with progressbar and review', async ({
+test('patient pays via bKash/Nagad/Rocket (01320356909) with TrxID, waits for admin Accept/Reject on /admin, then completes therapy and review', async ({
   page,
 }) => {
   await page.goto('/practice');
   await page.locator('main [data-hydrated="true"]').waitFor();
+  const nav = page.locator('header nav');
 
   // Switch to English UI on gate, then sign in as patient karim
   await page.getByRole('button', { name: /English/i }).click();
@@ -133,12 +144,64 @@ test('patient signs in, unlocks 50tk diagnosis, subscribes to 299tk 60-session p
     page.getByText('Unlock Full Speech Diagnosis (৳50 One-Time Fee)'),
   ).toBeVisible();
 
-  // Already signed in -> clicking unlock opens Diagnosis 50tk modal directly
+  // Submit bKash 50tk Diagnosis payment -> shows 01320356909 & forwards TrxID to Admin (still locked)
   await page.getByRole('button', { name: /Unlock Diagnosis · ৳50/i }).first().click();
+  const billingDialog = page.getByRole('dialog');
+  await expect(billingDialog.getByText('01320356909').first()).toBeVisible();
+  await expect(billingDialog.getByRole('button', { name: 'bKash' })).toBeVisible();
+  await expect(billingDialog.getByRole('button', { name: 'Nagad' })).toBeVisible();
+  await expect(billingDialog.getByRole('button', { name: 'Rocket' })).toBeVisible();
+  await billingDialog.getByLabel(/Your sender mobile number/i).fill('01711000001');
+  await billingDialog.getByLabel(/Transaction ID/i).fill('BKX50DIAG1');
+  await billingDialog.getByRole('button', { name: 'Submit Payment for Verification' }).click();
   await expect(
-    page.getByText('Unlock Speech Diagnosis (৳50 One-Time)'),
+    billingDialog.getByText(/Payment Submitted · Pending Admin Verification/i),
   ).toBeVisible();
-  await page.getByRole('button', { name: /Pay ৳50 & Unlock Diagnosis/i }).click();
+  await billingDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByText(/Pending Verification · TrxID: BKX50DIAG1/i).first()).toBeVisible();
+
+  // Submit Rocket 299tk Subscription payment with bad TrxID (Admin will reject)
+  await page.getByRole('button', { name: /Subscribe · ৳299 \/ mo/i }).first().click();
+  await expect(billingDialog.getByText('01320356909').first()).toBeVisible();
+  await billingDialog.getByRole('button', { name: 'Rocket' }).click();
+  await billingDialog.getByLabel(/Your sender mobile number/i).fill('01711000001');
+  await billingDialog.getByLabel(/Transaction ID/i).fill('RKT299BAD');
+  await billingDialog.getByRole('button', { name: 'Submit Payment for Verification' }).click();
+  await billingDialog.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByText(/Pending Verification · TrxID: RKT299BAD/i).first()).toBeVisible();
+
+  // Admin reviews payments on /admin -> Accepts BKX50DIAG1, Rejects RKT299BAD
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await page.goto('/admin');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  await page.getByRole('tab', { name: /Payments & Billing/i }).click();
+  const billingPanel = page.getByRole('tabpanel', { name: /Payments & Billing/i });
+  const diagPayCard = billingPanel.locator('[data-payment-id]').filter({ hasText: 'BKX50DIAG1' });
+  const badSubCard = billingPanel.locator('[data-payment-id]').filter({ hasText: 'RKT299BAD' });
+  await expect(diagPayCard).toBeVisible();
+  await expect(badSubCard).toBeVisible();
+  await diagPayCard.getByRole('button', { name: 'Accept' }).click();
+  await expect(diagPayCard).toHaveCount(0);
+  await badSubCard.getByPlaceholder(/Optional verification note/i).fill('TrxID mismatch');
+  await badSubCard.getByRole('button', { name: 'Reject' }).click();
+  await expect(badSubCard).toHaveCount(0);
+
+  // Patient logs back in -> Diagnosis IS unlocked; Subscription shows Rejected + resubmits Nagad NGD299OK1
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await page.goto('/practice');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.getByRole('button', { name: /English/i }).click();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await page.getByLabel(/Username/i).fill('karim');
+  await page.getByLabel(/Password/i).fill('user123');
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+
   await expect(page.getByText('Diagnosis Unlocked (৳50 Paid)').first()).toBeVisible();
   await expect(
     page
@@ -146,22 +209,45 @@ test('patient signs in, unlocks 50tk diagnosis, subscribes to 299tk 60-session p
       .getByText(/2 mispronounced words detected out of 5 target words/i),
   ).toBeVisible();
 
-  // Clicking Start Session while unsubscribed opens Therapy lock -> subscribe 299tk / 60 sessions
   await page.getByRole('button', { name: /Start Session/i }).first().click();
-  await expect(
-    page.getByText('Practice Subscription Required (৳299 / Month)'),
-  ).toBeVisible();
-  await page.getByRole('button', { name: /Subscribe · ৳299 \/ mo/i }).first().click();
-  await expect(
-    page.getByText('Practice Package Subscription (৳299 / Month)'),
-  ).toBeVisible();
-  await page
-    .getByRole('button', { name: /Pay ৳299 & Activate 60 Sessions/i })
-    .click();
+  await expect(page.getByText(/Payment Rejected · TrxID: RKT299BAD/i)).toBeVisible();
+  await expect(page.getByText('TrxID mismatch')).toBeVisible();
+
+  await page.getByRole('button', { name: /Subscribe · ৳299 \/ mo/i }).last().click();
+  await billingDialog.getByRole('button', { name: 'Nagad' }).click();
+  await billingDialog.getByLabel(/Your sender mobile number/i).fill('01711000001');
+  await billingDialog.getByLabel(/Transaction ID/i).fill('NGD299OK1');
+  await billingDialog.getByRole('button', { name: 'Submit Payment for Verification' }).click();
+  await billingDialog.getByRole('button', { name: 'Done' }).click();
+
+  // Admin approves NGD299OK1 -> Patient returns & completes therapy with progressbar and review
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await page.goto('/admin');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await page.getByRole('tab', { name: /Payments & Billing/i }).click();
+  const okSubCard = billingPanel.locator('[data-payment-id]').filter({ hasText: 'NGD299OK1' });
+  await expect(okSubCard).toBeVisible();
+  await okSubCard.getByRole('button', { name: 'Accept' }).click();
+  await expect(okSubCard).toHaveCount(0);
+
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await page.goto('/practice');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.getByRole('button', { name: /English/i }).click();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await page.getByLabel(/Username/i).fill('karim');
+  await page.getByLabel(/Password/i).fill('user123');
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(page.getByRole('dialog')).toBeHidden();
 
   // Subscription Show updates to Active 60/60, and ProgressBar is rendered
   await expect(page.getByText(/Active · 60\/60 sessions left/i)).toBeVisible();
   await expect(page.getByRole('progressbar').first()).toBeVisible();
+
+  await page.getByRole('button', { name: /Start Session/i }).first().click();
 
   // Advance to Step 2 Mouth Guide -> verify 1 session consumed (59/60) & Slow 0.6x toggle
   await page.getByRole('button', { name: /Comfortable & clear/i }).click();

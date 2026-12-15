@@ -53,9 +53,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { INITIAL_APP_STATE } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
 import {
+  approvePaymentApi,
   approveUserApi,
   deleteReviewApi,
   fetchAdminOverviewApi,
+  rejectPaymentApi,
   rejectUserApi,
 } from '@/lib/api-client';
 import { APP_STATE_EVENT, loadAppState, saveAppState } from '@/lib/demo-store';
@@ -65,6 +67,7 @@ import type {
   ApprovalStatus,
   KothaBoliAppState,
   Locale,
+  PaymentRequestItem,
 } from '@/types/kotha-boli';
 
 function formatShortDate(value?: string | null): string {
@@ -94,6 +97,10 @@ export function AdminIsland() {
   );
   const [noteByUserId, setNoteByUserId] = useState<Record<string, string>>({});
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [paymentNoteById, setPaymentNoteById] = useState<Record<string, string>>(
+    {},
+  );
+  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
   const [inspectedUser, setInspectedUser] = useState<AdminUserRecord | null>(
     null,
   );
@@ -192,6 +199,38 @@ export function AdminIsland() {
     }
   };
 
+  const handlePaymentDecision = async (
+    payment: PaymentRequestItem,
+    decision: 'approve' | 'reject',
+  ) => {
+    if (!token) return;
+    setBusyPaymentId(payment.id);
+    try {
+      const note = paymentNoteById[payment.id] ?? '';
+      if (decision === 'approve') {
+        await approvePaymentApi(token, payment.id, note);
+      } else {
+        await rejectPaymentApi(token, payment.id, note);
+      }
+      toast.success(
+        translate(
+          locale,
+          decision === 'approve'
+            ? 'admin.paymentApprovedToast'
+            : 'admin.paymentRejectedToast',
+          { txId: payment.txId, name: payment.userName },
+        ),
+      );
+      await refreshOverview(token);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Unable to update payment status',
+      );
+    } finally {
+      setBusyPaymentId(null);
+    }
+  };
+
   if (!hydrated || !isAdmin) {
     return (
       <section
@@ -245,6 +284,8 @@ export function AdminIsland() {
   const pendingUsers = users.filter(
     (u) => u.user.approvalStatus === 'pending',
   );
+  const paymentRequests = overview?.paymentRequests ?? [];
+  const pendingPayments = paymentRequests.filter((p) => p.status === 'pending');
   const filteredUsers = users.filter((rec) => {
     const matchesStatus =
       statusFilter === 'all' || rec.user.approvalStatus === statusFilter;
@@ -455,8 +496,13 @@ export function AdminIsland() {
               {users.length}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="billing" className="px-3 py-2 text-xs sm:text-sm">
-            {translate(locale, 'admin.tabBilling')}
+          <TabsTrigger value="billing" className="gap-1.5 px-3 py-2 text-xs sm:text-sm">
+            <span>{translate(locale, 'admin.tabBilling')}</span>
+            {pendingPayments.length > 0 ? (
+              <Badge className="bg-cue-surface px-1.5 text-cue-foreground tabular-nums">
+                {pendingPayments.length}
+              </Badge>
+            ) : null}
           </TabsTrigger>
           <TabsTrigger value="sessions" className="px-3 py-2 text-xs sm:text-sm">
             {translate(locale, 'admin.tabSessions')}
@@ -695,17 +741,173 @@ export function AdminIsland() {
           </Card>
         </TabsContent>
 
-        <TabsContent value="billing" className="mt-0">
+        <TabsContent value="billing" className="mt-0 flex flex-col gap-5">
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                {translate(locale, 'admin.pendingPaymentsTitle')}
+              </CardTitle>
+              <CardDescription>
+                {translate(locale, 'admin.pendingPaymentsDesc')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {pendingPayments.length === 0 ? (
+                <div className="rounded-xl border border-border bg-muted/25 p-5 text-sm text-muted-foreground">
+                  {translate(locale, 'admin.pendingPaymentsEmpty')}
+                </div>
+              ) : (
+                pendingPayments.map((pay) => {
+                  const isBusy = busyPaymentId === pay.id;
+                  return (
+                    <div
+                      key={pay.id}
+                      data-payment-id={pay.id}
+                      className="flex flex-col gap-3 rounded-xl border border-cue/35 bg-cue-surface/35 p-4 lg:flex-row lg:items-center lg:justify-between"
+                    >
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-base font-bold text-foreground">
+                            {pay.userName}
+                          </span>
+                          <Badge variant="outline">@{pay.username}</Badge>
+                          <Badge variant="secondary">
+                            {pay.packageType === 'diagnosis'
+                              ? 'Speech Diagnosis · ৳50'
+                              : '60-Session Pack · ৳299'}
+                          </Badge>
+                          <Badge className="bg-cue-surface text-cue-foreground uppercase">
+                            {pay.paymentMethod} → {pay.merchantNumber}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-foreground">
+                          <span>
+                            TrxID:{' '}
+                            <strong className="rounded bg-card px-1.5 py-0.5 font-mono text-primary">
+                              {pay.txId}
+                            </strong>
+                          </span>
+                          <span>Sender: {pay.senderNumber || '—'}</span>
+                          <span>Phone: {pay.phone || '—'}</span>
+                          <span className="text-muted-foreground tabular-nums">
+                            Submitted: {formatShortDate(pay.createdAt)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          value={paymentNoteById[pay.id] ?? ''}
+                          onChange={(e) =>
+                            setPaymentNoteById((prev) => ({
+                              ...prev,
+                              [pay.id]: e.target.value,
+                            }))
+                          }
+                          placeholder={translate(
+                            locale,
+                            'admin.paymentNotePlaceholder',
+                          )}
+                          aria-label={translate(
+                            locale,
+                            'admin.paymentNotePlaceholder',
+                          )}
+                          className="h-9 w-full bg-card sm:w-52"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handlePaymentDecision(pay, 'approve')
+                          }
+                        >
+                          <CheckCircle2
+                            data-icon="inline-start"
+                            aria-hidden="true"
+                          />
+                          <span>{translate(locale, 'admin.approveBtn')}</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void handlePaymentDecision(pay, 'reject')
+                          }
+                        >
+                          <XCircle
+                            data-icon="inline-start"
+                            aria-hidden="true"
+                          />
+                          <span>{translate(locale, 'admin.rejectBtn')}</span>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle>{translate(locale, 'admin.tabBilling')}</CardTitle>
             </CardHeader>
-            <CardContent>
-              {billingTransactions.length === 0 ? (
+            <CardContent className="flex flex-col gap-5">
+              {paymentRequests.length > 0 ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>User</TableHead>
+                      <TableHead>Package</TableHead>
+                      <TableHead>Gateway &amp; Receiver</TableHead>
+                      <TableHead>Sender</TableHead>
+                      <TableHead>TrxID</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Date</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {paymentRequests.map((pay) => (
+                      <TableRow key={pay.id}>
+                        <TableCell>
+                          <span className="font-medium">{pay.userName}</span>{' '}
+                          <span className="text-xs text-muted-foreground">
+                            (@{pay.username})
+                          </span>
+                        </TableCell>
+                        <TableCell className="tabular-nums">
+                          {pay.packageType === 'diagnosis'
+                            ? 'Diagnosis (৳50)'
+                            : '60-Session Pack (৳299)'}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs uppercase">
+                          {pay.paymentMethod} · {pay.merchantNumber}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {pay.senderNumber || pay.phone || '—'}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs font-semibold">
+                          {pay.txId}
+                        </TableCell>
+                        <TableCell>{statusBadge(pay.status)}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground tabular-nums">
+                          {formatShortDate(pay.createdAt)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : null}
+
+              {billingTransactions.length === 0 &&
+              paymentRequests.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   {translate(locale, 'admin.billingEmpty')}
                 </p>
-              ) : (
+              ) : billingTransactions.length > 0 ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -743,7 +945,7 @@ export function AdminIsland() {
                     ))}
                   </TableBody>
                 </Table>
-              )}
+              ) : null}
             </CardContent>
           </Card>
         </TabsContent>

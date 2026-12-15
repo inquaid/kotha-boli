@@ -21,6 +21,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { PaymentStatusNotice } from '@/components/billing/PaymentStatusNotice';
 import { AudioCueButton } from '@/components/practice/AudioCueButton';
 import { MouthAnimationGuide } from '@/components/practice/MouthAnimationGuide';
 import { normalizeBanglaWord } from '@/data/speech-demo-data';
@@ -38,7 +39,9 @@ interface PracticeSessionViewProps {
   selectedWord?: MispronouncedWordItem;
   hasAnotherWord: boolean;
   subscription: SubscriptionState;
+  refreshingBilling?: boolean;
   onOpenSubscriptionBilling: () => void;
+  onRefreshBillingStatus?: () => void;
   onOpenReviewModal: () => void;
   onRecordAttempt: (outcome: AttemptOutcome) => void;
   onSwitchToNextWord: () => void;
@@ -50,7 +53,9 @@ export function PracticeSessionView({
   selectedWord,
   hasAnotherWord,
   subscription,
+  refreshingBilling = false,
   onOpenSubscriptionBilling,
+  onRefreshBillingStatus,
   onOpenReviewModal,
   onRecordAttempt,
   onSwitchToNextWord,
@@ -113,24 +118,45 @@ export function PracticeSessionView({
               : translate(locale, 'subscription.lockDesc')}
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-3">
-          <Button
-            type="button"
-            size="lg"
-            onClick={onOpenSubscriptionBilling}
-            className="btn-tactile"
-          >
-            <Lock data-icon="inline-start" aria-hidden="true" />
-            <span>
-              {quotaExhausted
-                ? translate(locale, 'subscription.renewBtn')
-                : translate(locale, 'subscription.subscribeBtn')}
-            </span>
-          </Button>
-          <Button type="button" variant="outline" onClick={onGoToSpeak}>
-            <ListChecks data-icon="inline-start" aria-hidden="true" />
-            <span>{translate(locale, 'session.goToSpeakBtn')}</span>
-          </Button>
+        <CardContent className="flex flex-col gap-4">
+          {subscription.latestPayment &&
+          (subscription.latestPayment.status === 'pending' ||
+            subscription.latestPayment.status === 'rejected') ? (
+            <PaymentStatusNotice
+              payment={subscription.latestPayment}
+              locale={locale}
+              refreshing={refreshingBilling}
+              onRetry={onOpenSubscriptionBilling}
+              onRefresh={() => onRefreshBillingStatus?.()}
+              retryLabel={
+                quotaExhausted
+                  ? translate(locale, 'subscription.renewBtn')
+                  : translate(locale, 'subscription.subscribeBtn')
+              }
+            />
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-3">
+            {subscription.latestPayment?.status !== 'pending' ? (
+              <Button
+                type="button"
+                size="lg"
+                onClick={onOpenSubscriptionBilling}
+                className="btn-tactile"
+              >
+                <Lock data-icon="inline-start" aria-hidden="true" />
+                <span>
+                  {quotaExhausted
+                    ? translate(locale, 'subscription.renewBtn')
+                    : translate(locale, 'subscription.subscribeBtn')}
+                </span>
+              </Button>
+            ) : null}
+            <Button type="button" variant="outline" onClick={onGoToSpeak}>
+              <ListChecks data-icon="inline-start" aria-hidden="true" />
+              <span>{translate(locale, 'session.goToSpeakBtn')}</span>
+            </Button>
+          </div>
         </CardContent>
       </Card>
     );
