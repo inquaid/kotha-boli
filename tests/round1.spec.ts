@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-const routes = ['/', '/practice', '/therapist'];
+const routes = ['/', '/practice', '/therapist', '/admin'];
 
 for (const route of routes) {
   test(`route ${route} renders with zero horizontal overflow`, async ({ page }) => {
@@ -30,16 +30,17 @@ test('role-scoped navigation hides Patient/Therapist when signed out and isolate
     page.getByText('Patient, Caregiver & Therapist Reviews'),
   ).toBeVisible();
 
-  // Signed-out visitor sees Overview + Sign In only (no Patient or Therapist links)
+  // Signed-out visitor sees Overview + Sign In only (no Patient, Therapist, or Admin links)
   const nav = page.locator('header nav');
   await expect(nav.getByRole('link', { name: 'Overview' })).toBeVisible();
   await expect(nav.getByRole('link', { name: /Patient/i })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /Therapist/i })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: /Admin/i })).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Sign In to Get Started' }),
   ).toBeVisible();
 
-  // Patient login reveals Patient link and hides Therapist link
+  // Patient login reveals Patient link and hides Therapist/Admin links
   await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByLabel(/Username/i).fill('karim');
@@ -49,16 +50,22 @@ test('role-scoped navigation hides Patient/Therapist when signed out and isolate
 
   await expect(nav.getByRole('link', { name: 'Patient' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Therapist' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Admin' })).toHaveCount(0);
 
-  // Patient visiting /therapist is blocked
+  // Patient visiting /therapist or /admin is blocked
   await page.goto('/therapist');
   await page.locator('main [data-hydrated="true"]').waitFor();
   await expect(page.getByText('Therapist Sign-In Required')).toBeVisible();
 
-  // Sign out, then sign in as Therapist -> reveals Therapist link and hides Patient link
+  await page.goto('/admin');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await expect(page.getByText('Admin Sign-In Required')).toBeVisible();
+
+  // Sign out, then sign in as Therapist -> reveals Therapist link and hides Patient/Admin links
   await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
   await expect(nav.getByRole('link', { name: /Patient/i })).toHaveCount(0);
   await expect(nav.getByRole('link', { name: /Therapist/i })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: /Admin/i })).toHaveCount(0);
 
   await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
   await page.getByLabel(/Username/i).fill('therapist');
@@ -68,12 +75,25 @@ test('role-scoped navigation hides Patient/Therapist when signed out and isolate
 
   await expect(nav.getByRole('link', { name: 'Therapist' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Admin' })).toHaveCount(0);
 
   // Therapist visiting /practice is blocked by Patient Sign-In Required
   await page.goto('/practice');
   await page.locator('main [data-hydrated="true"]').waitFor();
   await page.getByRole('button', { name: /English/i }).click();
   await expect(page.getByText('Patient Sign-In Required')).toBeVisible();
+
+  // Sign out, then sign in as Admin -> reveals Admin link and hides Patient/Therapist links
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
+  await page.getByLabel(/Username/i).fill('admin');
+  await page.getByLabel(/Password/i).fill('admin123');
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+
+  await expect(nav.getByRole('link', { name: 'Admin' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Therapist' })).toHaveCount(0);
 });
 
 test('patient signs in, unlocks 50tk diagnosis, subscribes to 299tk 60-session pack, completes therapy with progressbar and review', async ({
@@ -186,4 +206,117 @@ test('therapist signs in, adjusts word plan, and AI remembers learned rule', asy
   await expect(
     page.getByText('Learned Rules From Therapist Adjustments'),
   ).toBeVisible();
+});
+
+test('patient registration with phone & email waits for admin approval on /admin before phone/email login succeeds', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.locator('header [data-hydrated="true"]').waitFor();
+
+  const nav = page.locator('header nav');
+
+  // 1. Register first patient (will be accepted)
+  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Create Account' }).click();
+
+  // Account type bar: Patient active, Therapist disabled with Coming Soon
+  const patientOption = dialog.getByRole('button', { name: 'Patient' });
+  const therapistOption = dialog.getByRole('button', { name: /Therapist/i });
+  await expect(patientOption).toHaveAttribute('aria-pressed', 'true');
+  await expect(therapistOption).toBeDisabled();
+
+  await dialog.getByLabel('Full name').fill('Rafi Hasan');
+  await dialog.getByLabel('Username').fill('rafi_test');
+  await dialog.getByLabel('Phone number').fill('+8801811223344');
+  await dialog.getByLabel('Email address').fill('rafi@example.com');
+  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByRole('button', { name: 'Submit Registration' }).click();
+
+  await expect(
+    dialog.getByText(/Registration Submitted · Pending Admin Approval/i),
+  ).toBeVisible();
+
+  // 2. Register second patient (will be rejected)
+  await dialog.getByRole('button', { name: 'Back to Sign In' }).click();
+  await dialog.getByRole('tab', { name: 'Create Account' }).click();
+  await dialog.getByLabel('Full name').fill('Sadia Islam');
+  await dialog.getByLabel('Username').fill('sadia_reject');
+  await dialog.getByLabel('Phone number').fill('+8801911223344');
+  await dialog.getByLabel('Email address').fill('sadia@example.com');
+  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByRole('button', { name: 'Submit Registration' }).click();
+  await expect(
+    dialog.getByText(/Registration Submitted · Pending Admin Approval/i),
+  ).toBeVisible();
+
+  // 3. Pending user cannot log in by phone or username before approval
+  await dialog.getByRole('button', { name: 'Back to Sign In' }).click();
+  await dialog.getByLabel(/Username, phone, or email/i).fill('+8801811223344');
+  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog.getByText(/pending admin approval/i)).toBeVisible();
+
+  // 4. Sign in as Admin and open /admin
+  await dialog.getByLabel(/Username, phone, or email/i).fill('admin');
+  await dialog.getByLabel('Password').fill('admin123');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog).toBeHidden();
+
+  await nav.getByRole('link', { name: 'Admin' }).click();
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await expect(page.getByText('Platform Admin & Approval Center')).toBeVisible();
+
+  // Switch to All Users tab, search & open full Details modal
+  await page.getByRole('tab', { name: /All Users/i }).click();
+  await page.getByPlaceholder(/Search name, username, phone, or email/i).fill('rafi_test');
+  await expect(page.getByText('rafi@example.com')).toBeVisible();
+  await page.getByRole('button', { name: 'Details' }).first().click();
+  const detailsDialog = page.getByRole('dialog');
+  await expect(detailsDialog.getByText('Full Account Details')).toBeVisible();
+  await expect(detailsDialog.getByText('+8801811223344')).toBeVisible();
+  await detailsDialog.getByRole('button', { name: 'Close' }).first().click();
+
+  // Inspect Billing, Sessions, and Reviews tabs
+  await page.getByRole('tab', { name: /Payments & Billing/i }).click();
+  await page.getByRole('tab', { name: /Sessions & Clinical/i }).click();
+  await page.getByRole('tab', { name: /Reviews/i }).click();
+
+  // Approve rafi_test and reject sadia_reject
+  await page.getByRole('tab', { name: /Pending Approvals/i }).click();
+  const pendingPanel = page.getByRole('tabpanel', {
+    name: /Pending Approvals/i,
+  });
+  const rafiCard = pendingPanel
+    .locator('[data-slot="card-content"] > div.rounded-xl')
+    .filter({ hasText: 'Rafi Hasan' });
+  const sadiaCard = pendingPanel
+    .locator('[data-slot="card-content"] > div.rounded-xl')
+    .filter({ hasText: 'Sadia Islam' });
+  await expect(rafiCard).toBeVisible();
+  await expect(sadiaCard).toBeVisible();
+  await rafiCard.getByRole('button', { name: 'Accept' }).click();
+  await expect(pendingPanel.getByText('Rafi Hasan')).toHaveCount(0);
+  await sadiaCard.getByRole('button', { name: 'Reject' }).click();
+  await expect(
+    pendingPanel.getByText('No pending registrations right now.'),
+  ).toBeVisible();
+
+  // 5. Sign out -> Rejected user is blocked, Approved user signs in via phone & email
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByLabel(/Username, phone, or email/i).fill('sadia@example.com');
+  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog.getByText(/rejected/i)).toBeVisible();
+
+  await dialog.getByLabel(/Username, phone, or email/i).fill('+8801811223344');
+  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog).toBeHidden();
+  await expect(nav.getByRole('link', { name: 'Patient' })).toBeVisible();
 });

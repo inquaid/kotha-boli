@@ -76,6 +76,19 @@ export function HomeHeroActions({
     );
   }
 
+  if (hydrated && user?.role === 'admin') {
+    return (
+      <div className="flex flex-wrap items-center gap-3 pt-1">
+        <Button asChild size="lg" className="btn-tactile h-11 px-5">
+          <a href="/admin">
+            <span>{translate(locale, 'home.openAdminBtn')}</span>
+            <ArrowRight data-icon="inline-end" aria-hidden="true" />
+          </a>
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-wrap items-center gap-3 pt-1">
       <Button
@@ -123,6 +136,17 @@ export function HomePreviewLink({
     );
   }
 
+  if (hydrated && user?.role === 'admin') {
+    return (
+      <a
+        href="/admin"
+        className="font-semibold text-primary hover:underline"
+      >
+        {translate(locale, 'home.openAdminBtn')} &rarr;
+      </a>
+    );
+  }
+
   return (
     <button
       type="button"
@@ -165,6 +189,27 @@ export function HomeRoleLaunchCards({
     );
   }
 
+  if (hydrated && user?.role === 'admin') {
+    return (
+      <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5">
+        <div className="flex flex-col gap-1.5">
+          <h3 className="text-lg font-semibold text-foreground">
+            {translate(locale, 'admin.title')}
+          </h3>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {translate(locale, 'admin.subtitle')}
+          </p>
+        </div>
+        <a
+          href="/admin"
+          className="text-sm font-semibold text-primary hover:underline"
+        >
+          {translate(locale, 'home.openAdminBtn')} &rarr;
+        </a>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-card p-5">
       <div className="flex flex-col gap-1.5">
@@ -202,7 +247,7 @@ export function HomePricingCta({
     ? 'Unlock Diagnosis · ৳50'
     : 'Subscribe · 60 Sessions for ৳299/mo';
 
-  if (hydrated && user?.role === 'therapist') {
+  if (hydrated && (user?.role === 'therapist' || user?.role === 'admin')) {
     return (
       <Badge variant="secondary" className="w-fit">
         {translate(locale, 'auth.patientGateTitle')}

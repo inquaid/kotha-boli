@@ -1,0 +1,13 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { AdminIsland } from '@/components/admin/AdminIsland';
+---
+
+<BaseLayout
+  title="Admin Panel · Kotha Boli"
+  description="Review pending user registrations, manage approvals, and inspect diagnosis unlocks, 60-session subscriptions, and reviews."
+  lang="en"
+  canonicalPath="/admin"
+>
+  <AdminIsland client:load />
+</BaseLayout>

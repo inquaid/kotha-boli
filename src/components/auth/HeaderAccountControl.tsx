@@ -21,7 +21,7 @@ export const LOCALE_CHANGE_EVENT = 'kotha-boli:locale-change';
 export interface OpenLoginOptions {
   hintMessage?: string;
   redirectTo?: string;
-  defaultRoleHint?: 'patient' | 'therapist';
+  defaultRoleHint?: 'patient' | 'therapist' | 'admin';
 }
 
 export function triggerLoginModal(options?: string | OpenLoginOptions): void {
@@ -46,7 +46,9 @@ export function HeaderAccountControl({
   const [loginOpen, setLoginOpen] = useState(false);
   const [hintMessage, setHintMessage] = useState<string | null>(null);
   const [redirectTo, setRedirectTo] = useState<string | null>(null);
-  const [roleHint, setRoleHint] = useState<'patient' | 'therapist'>('patient');
+  const [roleHint, setRoleHint] = useState<'patient' | 'therapist' | 'admin'>(
+    'patient',
+  );
 
   useEffect(() => {
     setHydrated(true);
@@ -130,6 +132,16 @@ export function HeaderAccountControl({
             className={navLinkClass('/therapist')}
           >
             {translate(locale, 'nav.therapist')}
+          </a>
+        ) : null}
+
+        {hydrated && user?.role === 'admin' ? (
+          <a
+            href="/admin"
+            aria-current={currentPath === '/admin' ? 'page' : undefined}
+            className={navLinkClass('/admin')}
+          >
+            {translate(locale, 'nav.admin')}
           </a>
         ) : null}
 

@@ -120,7 +120,9 @@ export interface PatientProfile {
   totalAttempts: number;
 }
 
-export type UserRole = 'patient' | 'therapist';
+export type UserRole = 'patient' | 'therapist' | 'admin';
+
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
 export type SubscriptionStatus = 'inactive' | 'active' | 'expired';
 
@@ -129,10 +131,61 @@ export type ReviewRole = 'patient' | 'caregiver' | 'therapist';
 export interface UserAccount {
   id: string;
   username: string;
+  email?: string | null;
+  phone?: string | null;
   role: UserRole;
+  requestedRole?: 'patient' | 'therapist';
+  approvalStatus?: ApprovalStatus;
+  approvalNote?: string | null;
   patientId: string;
   name: string;
   nameBn: string;
+  createdAt?: string;
+  reviewedAt?: string | null;
+}
+
+export interface RegisterPendingResult {
+  status: 'pending';
+  message: string;
+  user: UserAccount;
+}
+
+export interface AdminUserRecord {
+  user: UserAccount;
+  diagnosis: DiagnosisEntitlement;
+  subscription: SubscriptionState;
+}
+
+export interface AdminSessionLog {
+  id: string;
+  userId: string;
+  username: string;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  wordText: string;
+  sessionKey: string;
+  createdAt: string;
+}
+
+export interface AdminSummary {
+  totalUsers: number;
+  pendingCount: number;
+  approvedCount: number;
+  rejectedCount: number;
+  diagnosisPaidCount: number;
+  diagnosisRevenueBdt: number;
+  activeSubscriptionsCount: number;
+  subscriptionRevenueBdt: number;
+  totalSessionsUsed: number;
+  totalReviews: number;
+}
+
+export interface AdminOverviewData {
+  summary: AdminSummary;
+  users: AdminUserRecord[];
+  sessionLogs: AdminSessionLog[];
+  reviews: ReviewItem[];
 }
 
 export interface AuthSession {

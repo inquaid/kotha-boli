@@ -1,10 +1,12 @@
-"""SQLModel ORM database engine, schema, and seed helpers (PostgreSQL primary)."""
+"""SQLModel ORM database engine, schema, migrations, and seed helpers."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import os
+import re
 from typing import Generator
 import uuid
 
+from sqlalchemy import text
 from sqlmodel import Field, Session, SQLModel, create_engine, select
 
 from app.auth import hash_password
@@ -30,13 +32,24 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def normalize_phone(raw: str) -> str:
+    """Normalize phone numbers by removing spaces, hyphens, and parentheses."""
+    return re.sub(r"[\s\-()]+", "", raw.strip())
+
+
 class User(SQLModel, table=True):
-    """Registered patient or therapist account."""
+    """Registered patient, therapist, or admin account with approval workflow."""
 
     id: str = Field(default_factory=lambda: f"usr-{uuid.uuid4().hex[:10]}", primary_key=True)
     username: str = Field(index=True, unique=True, max_length=64)
+    email: str | None = Field(default=None, index=True, unique=True, max_length=160)
+    phone: str | None = Field(default=None, index=True, unique=True, max_length=32)
     password_hash: str
     role: str = Field(default="patient", max_length=16)
+    requested_role: str = Field(default="patient", max_length=16)
+    approval_status: str = Field(default="approved", max_length=16)
+    approval_note: str | None = Field(default=None, max_length=250)
+    reviewed_at: datetime | None = Field(default=None)
     patient_id: str = Field(max_length=64)
     name: str = Field(max_length=120)
     name_bn: str = Field(max_length=120)
@@ -92,14 +105,52 @@ def get_session() -> Generator[Session, None, None]:
         yield session
 
 
+def _run_safe_migrations() -> None:
+    """Apply additive column migrations cleanly on existing PostgreSQL/SQLite tables."""
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            statements = [
+                'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS email VARCHAR(160)',
+                'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS phone VARCHAR(32)',
+                "ALTER TABLE \"user\" ADD COLUMN IF NOT EXISTS requested_role VARCHAR(16) NOT NULL DEFAULT 'patient'",
+                "ALTER TABLE \"user\" ADD COLUMN IF NOT EXISTS approval_status VARCHAR(16) NOT NULL DEFAULT 'approved'",
+                'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS approval_note VARCHAR(250)',
+                'ALTER TABLE "user" ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP WITH TIME ZONE',
+                'CREATE UNIQUE INDEX IF NOT EXISTS ix_user_email ON "user" (email) WHERE email IS NOT NULL',
+                'CREATE UNIQUE INDEX IF NOT EXISTS ix_user_phone ON "user" (phone) WHERE phone IS NOT NULL',
+            ]
+            for stmt in statements:
+                conn.execute(text(stmt))
+        elif engine.dialect.name == "sqlite":
+            cols = {
+                row[1]
+                for row in conn.execute(text('PRAGMA table_info("user")')).fetchall()
+            }
+            sqlite_adds = {
+                "email": 'ALTER TABLE "user" ADD COLUMN email VARCHAR(160)',
+                "phone": 'ALTER TABLE "user" ADD COLUMN phone VARCHAR(32)',
+                "requested_role": 'ALTER TABLE "user" ADD COLUMN requested_role VARCHAR(16) NOT NULL DEFAULT "patient"',
+                "approval_status": 'ALTER TABLE "user" ADD COLUMN approval_status VARCHAR(16) NOT NULL DEFAULT "approved"',
+                "approval_note": 'ALTER TABLE "user" ADD COLUMN approval_note VARCHAR(250)',
+                "reviewed_at": 'ALTER TABLE "user" ADD COLUMN reviewed_at DATETIME',
+            }
+            for col_name, stmt in sqlite_adds.items():
+                if col_name not in cols:
+                    conn.execute(text(stmt))
+
+
 def init_db() -> None:
-    """Create ORM tables and seed initial accounts and clinical reviews if missing."""
+    """Create ORM tables, run additive migrations, and seed initial accounts and reviews."""
     SQLModel.metadata.create_all(engine)
+    _run_safe_migrations()
+
     with Session(engine) as session:
         seed_users = [
             {
                 "id": "usr-karim",
                 "username": "karim",
+                "email": "karim@kothaboli.example",
+                "phone": "+8801711000001",
                 "password": "user123",
                 "role": "patient",
                 "patient_id": "pat-karim",
@@ -111,6 +162,8 @@ def init_db() -> None:
             {
                 "id": "usr-halima",
                 "username": "halima",
+                "email": "halima@kothaboli.example",
+                "phone": "+8801711000002",
                 "password": "user123",
                 "role": "patient",
                 "patient_id": "pat-halima",
@@ -122,11 +175,26 @@ def init_db() -> None:
             {
                 "id": "usr-therapist",
                 "username": "therapist",
+                "email": "therapist@kothaboli.example",
+                "phone": "+8801711000003",
                 "password": "therapist123",
                 "role": "therapist",
                 "patient_id": "pat-karim",
                 "name": "Dr. Nusrat Jahan",
                 "name_bn": "ডা. নুসরাত জাহান",
+                "diagnosis_paid": True,
+                "subscription_status": "active",
+            },
+            {
+                "id": "usr-admin",
+                "username": "admin",
+                "email": "admin@navojatralabs.com",
+                "phone": "+8801700000000",
+                "password": "admin123",
+                "role": "admin",
+                "patient_id": "pat-admin",
+                "name": "System Admin",
+                "name_bn": "সিস্টেম অ্যাডমিন",
                 "diagnosis_paid": True,
                 "subscription_status": "active",
             },
@@ -139,17 +207,20 @@ def init_db() -> None:
                 user = User(
                     id=entry["id"],
                     username=entry["username"],
+                    email=entry["email"],
+                    phone=entry["phone"],
                     password_hash=hash_password(entry["password"]),
                     role=entry["role"],
+                    requested_role=entry["role"],
+                    approval_status="approved",
                     patient_id=entry["patient_id"],
                     name=entry["name"],
                     name_bn=entry["name_bn"],
+                    reviewed_at=utc_now(),
                 )
                 session.add(user)
                 session.flush()
                 now = utc_now()
-                from datetime import timedelta
-
                 is_active = entry["subscription_status"] == "active"
                 entitlement = Entitlement(
                     user_id=user.id,
@@ -162,6 +233,19 @@ def init_db() -> None:
                     sessions_used=4 if is_active else 0,
                 )
                 session.add(entitlement)
+            else:
+                changed = False
+                if not existing.email:
+                    existing.email = entry["email"]
+                    changed = True
+                if not existing.phone:
+                    existing.phone = entry["phone"]
+                    changed = True
+                if existing.approval_status != "approved":
+                    existing.approval_status = "approved"
+                    changed = True
+                if changed:
+                    session.add(existing)
 
         has_reviews = session.exec(select(Review)).first()
         if has_reviews is None:

@@ -1,4 +1,4 @@
-"""FastAPI entrypoint for Bangla ASR, DP comparison, auth, billing, reviews, and TTS."""
+"""FastAPI entrypoint for Bangla ASR, DP comparison, auth, admin, billing, reviews, and TTS."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -12,6 +12,7 @@ import anyio
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from sqlalchemy import func, or_
 from sqlmodel import Session, select
 
 from app.asr import BanglaWav2Vec2ASR, ConformerBanglaASR, build_asr_engine
@@ -35,6 +36,7 @@ from app.db import (
     User,
     get_session,
     init_db,
+    normalize_phone,
     utc_now,
 )
 from app.lexicon import (
@@ -69,7 +71,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Kotha Boli Bangla Speech Therapy API",
-    version="0.5.0",
+    version="0.6.0",
     lifespan=lifespan,
 )
 
@@ -77,7 +79,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins(),
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -160,10 +162,17 @@ class CompareResponse(BaseModel):
 class UserProfileResponse(BaseModel):
     id: str
     username: str
+    email: str | None = None
+    phone: str | None = None
     role: str
+    requested_role: str
+    approval_status: str
+    approval_note: str | None = None
     patient_id: str
     name: str
     name_bn: str
+    created_at: str
+    reviewed_at: str | None = None
 
 
 class DiagnosisEntitlementResponse(BaseModel):
@@ -192,16 +201,26 @@ class AuthSessionResponse(BaseModel):
     subscription: SubscriptionStateResponse
 
 
+class RegisterPendingResponse(BaseModel):
+    status: str
+    message: str
+    user: UserProfileResponse
+
+
 class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=2, max_length=64)
+    identifier: str | None = Field(default=None, max_length=160)
+    username: str | None = Field(default=None, max_length=160)
     password: str = Field(..., min_length=3, max_length=128)
 
 
 class RegisterRequest(BaseModel):
     username: str = Field(..., min_length=2, max_length=64)
+    email: str = Field(..., min_length=5, max_length=160)
+    phone: str = Field(..., min_length=6, max_length=32)
     password: str = Field(..., min_length=4, max_length=128)
     name: str = Field(..., min_length=2, max_length=120)
     name_bn: str | None = Field(default=None, max_length=120)
+    requested_role: str = Field(default="patient", max_length=16)
 
 
 class CheckoutRequest(BaseModel):
@@ -232,9 +251,69 @@ class CreateReviewRequest(BaseModel):
     role: str = Field(default="patient", max_length=24)
 
 
+class AdminDecisionRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=250)
+
+
+class AdminUserRecordResponse(BaseModel):
+    user: UserProfileResponse
+    diagnosis: DiagnosisEntitlementResponse
+    subscription: SubscriptionStateResponse
+
+
+class AdminSessionLogResponse(BaseModel):
+    id: str
+    user_id: str
+    username: str
+    name: str
+    phone: str | None = None
+    email: str | None = None
+    word_text: str
+    session_key: str
+    created_at: str
+
+
+class AdminSummaryResponse(BaseModel):
+    total_users: int
+    pending_count: int
+    approved_count: int
+    rejected_count: int
+    diagnosis_paid_count: int
+    diagnosis_revenue_bdt: int
+    active_subscriptions_count: int
+    subscription_revenue_bdt: int
+    total_sessions_used: int
+    total_reviews: int
+
+
+class AdminOverviewResponse(BaseModel):
+    summary: AdminSummaryResponse
+    users: list[AdminUserRecordResponse]
+    session_logs: list[AdminSessionLogResponse]
+    reviews: list[ReviewItemResponse]
+
+
 def _as_utc(dt: datetime) -> datetime:
     """Normalize DB timestamps (aware in PostgreSQL, naive in SQLite) to UTC."""
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
+def _format_user(user: User) -> UserProfileResponse:
+    return UserProfileResponse(
+        id=user.id,
+        username=user.username,
+        email=user.email,
+        phone=user.phone,
+        role=user.role,
+        requested_role=user.requested_role,
+        approval_status=user.approval_status,
+        approval_note=user.approval_note,
+        patient_id=user.patient_id,
+        name=user.name,
+        name_bn=user.name_bn,
+        created_at=_as_utc(user.created_at).isoformat(),
+        reviewed_at=_as_utc(user.reviewed_at).isoformat() if user.reviewed_at else None,
+    )
 
 
 def _format_entitlements(
@@ -283,14 +362,7 @@ def _build_auth_response(user: User, ent: Entitlement, session: Session, token: 
     diag, sub = _format_entitlements(ent, session)
     return AuthSessionResponse(
         token=token,
-        user=UserProfileResponse(
-            id=user.id,
-            username=user.username,
-            role=user.role,
-            patient_id=user.patient_id,
-            name=user.name,
-            name_bn=user.name_bn,
-        ),
+        user=_format_user(user),
         diagnosis=diag,
         subscription=sub,
     )
@@ -309,6 +381,15 @@ def _get_user_and_entitlement(user_id: str, session: Session) -> tuple[User, Ent
     return user, ent
 
 
+def require_admin_claims(
+    claims: dict = Depends(get_required_token_payload),
+) -> dict:
+    """Ensure the authenticated bearer token belongs to an admin user."""
+    if claims.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    return claims
+
+
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     """Confirm API liveness and loaded ASR engine."""
@@ -325,35 +406,83 @@ def login(
     body: LoginRequest,
     session: Session = Depends(get_session),
 ) -> AuthSessionResponse:
-    """Authenticate username + password and return bearer token + entitlements."""
-    clean_username = body.username.strip().lower()
-    user = session.exec(select(User).where(User.username == clean_username)).first()
+    """Authenticate by username, phone, or email + password, enforcing admin approval."""
+    raw_identifier = (body.identifier or body.username or "").strip()
+    if len(raw_identifier) < 2:
+        raise HTTPException(status_code=422, detail="Username, phone, or email is required")
+
+    clean_lower = raw_identifier.lower()
+    clean_phone = normalize_phone(raw_identifier)
+    user = session.exec(
+        select(User).where(
+            or_(
+                User.username == clean_lower,
+                func.lower(User.email) == clean_lower,
+                User.phone == clean_phone,
+            )
+        )
+    ).first()
+
     if user is None or not verify_password(body.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid username or password")
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    if user.approval_status == "pending":
+        raise HTTPException(
+            status_code=403,
+            detail="Your account is pending admin approval.",
+        )
+    if user.approval_status == "rejected":
+        note_suffix = f": {user.approval_note}" if user.approval_note else "."
+        raise HTTPException(
+            status_code=403,
+            detail=f"Your registration was rejected{note_suffix}",
+        )
 
     _, ent = _get_user_and_entitlement(user.id, session)
     token = create_access_token(user.id, user.role)
     return _build_auth_response(user, ent, session, token)
 
 
-@app.post("/auth/register", response_model=AuthSessionResponse)
+@app.post("/auth/register", response_model=RegisterPendingResponse)
 def register(
     body: RegisterRequest,
     session: Session = Depends(get_session),
-) -> AuthSessionResponse:
-    """Create a new patient account with default unpaid diagnosis and inactive subscription."""
+) -> RegisterPendingResponse:
+    """Submit a new patient registration with phone & email for admin approval."""
+    clean_role = body.requested_role.strip().lower()
+    if clean_role != "patient":
+        raise HTTPException(
+            status_code=400,
+            detail="New account registrations are currently open for patients only.",
+        )
+
     clean_username = body.username.strip().lower()
-    existing = session.exec(select(User).where(User.username == clean_username)).first()
-    if existing is not None:
+    clean_email = body.email.strip().lower()
+    clean_phone = normalize_phone(body.phone)
+
+    if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+        raise HTTPException(status_code=422, detail="Please enter a valid email address")
+    if len(clean_phone) < 7:
+        raise HTTPException(status_code=422, detail="Please enter a valid phone number")
+
+    if session.exec(select(User).where(User.username == clean_username)).first():
         raise HTTPException(status_code=409, detail="Username is already taken")
+    if session.exec(select(User).where(func.lower(User.email) == clean_email)).first():
+        raise HTTPException(status_code=409, detail="Email is already registered")
+    if session.exec(select(User).where(User.phone == clean_phone)).first():
+        raise HTTPException(status_code=409, detail="Phone number is already registered")
 
     user_id = f"usr-{uuid.uuid4().hex[:10]}"
     patient_id = f"pat-{clean_username}"
     user = User(
         id=user_id,
         username=clean_username,
+        email=clean_email,
+        phone=clean_phone,
         password_hash=hash_password(body.password),
         role="patient",
+        requested_role="patient",
+        approval_status="pending",
         patient_id=patient_id,
         name=body.name.strip(),
         name_bn=(body.name_bn or body.name).strip(),
@@ -374,10 +503,12 @@ def register(
     session.add(ent)
     session.commit()
     session.refresh(user)
-    session.refresh(ent)
 
-    token = create_access_token(user.id, user.role)
-    return _build_auth_response(user, ent, session, token)
+    return RegisterPendingResponse(
+        status="pending",
+        message="Registration submitted. Waiting for admin approval.",
+        user=_format_user(user),
+    )
 
 
 @app.get("/auth/me", response_model=AuthSessionResponse)
@@ -387,8 +518,170 @@ def auth_me(
 ) -> AuthSessionResponse:
     """Return authenticated user profile and fresh diagnosis/subscription state."""
     user, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    if user.approval_status != "approved":
+        raise HTTPException(status_code=403, detail="Account is not approved")
     token = create_access_token(user.id, user.role)
     return _build_auth_response(user, ent, session, token)
+
+
+@app.get("/admin/overview", response_model=AdminOverviewResponse)
+def admin_overview(
+    _admin: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> AdminOverviewResponse:
+    """Return all users, pending approvals, billing records, session logs, and reviews."""
+    users = session.exec(select(User).order_by(User.created_at.desc())).all()
+    entitlements = {
+        ent.user_id: ent for ent in session.exec(select(Entitlement)).all()
+    }
+    user_by_id = {u.id: u for u in users}
+
+    user_records: list[AdminUserRecordResponse] = []
+    pending_count = 0
+    approved_count = 0
+    rejected_count = 0
+    diagnosis_paid_count = 0
+    active_subscriptions_count = 0
+    total_sessions_used = 0
+
+    for u in users:
+        ent = entitlements.get(u.id)
+        if ent is None:
+            ent = Entitlement(user_id=u.id)
+            session.add(ent)
+            session.commit()
+            session.refresh(ent)
+
+        diag, sub = _format_entitlements(ent, session)
+        if u.approval_status == "pending":
+            pending_count += 1
+        elif u.approval_status == "rejected":
+            rejected_count += 1
+        else:
+            approved_count += 1
+
+        if diag.paid and u.role == "patient":
+            diagnosis_paid_count += 1
+        if sub.status == "active" and u.role == "patient":
+            active_subscriptions_count += 1
+        if u.role == "patient":
+            total_sessions_used += sub.sessions_used
+
+        user_records.append(
+            AdminUserRecordResponse(
+                user=_format_user(u),
+                diagnosis=diag,
+                subscription=sub,
+            )
+        )
+
+    consumptions = session.exec(
+        select(SessionConsumption).order_by(SessionConsumption.created_at.desc()).limit(100)
+    ).all()
+    session_logs = [
+        AdminSessionLogResponse(
+            id=c.id,
+            user_id=c.user_id,
+            username=user_by_id[c.user_id].username if c.user_id in user_by_id else c.user_id,
+            name=user_by_id[c.user_id].name if c.user_id in user_by_id else c.user_id,
+            phone=user_by_id[c.user_id].phone if c.user_id in user_by_id else None,
+            email=user_by_id[c.user_id].email if c.user_id in user_by_id else None,
+            word_text=c.word_text,
+            session_key=c.session_key,
+            created_at=_as_utc(c.created_at).isoformat(),
+        )
+        for c in consumptions
+    ]
+
+    reviews = session.exec(select(Review).order_by(Review.created_at.desc())).all()
+    review_items = [
+        ReviewItemResponse(
+            id=r.id,
+            author=r.author_name,
+            author_bn=r.author_name_bn,
+            role=r.role,
+            rating=r.rating,
+            comment_en=r.comment_en,
+            comment_bn=r.comment_bn,
+            created_at=_as_utc(r.created_at).isoformat(),
+        )
+        for r in reviews
+    ]
+
+    return AdminOverviewResponse(
+        summary=AdminSummaryResponse(
+            total_users=len(users),
+            pending_count=pending_count,
+            approved_count=approved_count,
+            rejected_count=rejected_count,
+            diagnosis_paid_count=diagnosis_paid_count,
+            diagnosis_revenue_bdt=diagnosis_paid_count * DIAGNOSIS_FEE_BDT,
+            active_subscriptions_count=active_subscriptions_count,
+            subscription_revenue_bdt=active_subscriptions_count * SUBSCRIPTION_FEE_BDT,
+            total_sessions_used=total_sessions_used,
+            total_reviews=len(review_items),
+        ),
+        users=user_records,
+        session_logs=session_logs,
+        reviews=review_items,
+    )
+
+
+@app.post("/admin/users/{user_id}/approve", response_model=AdminUserRecordResponse)
+def admin_approve_user(
+    user_id: str,
+    body: AdminDecisionRequest | None = None,
+    _admin: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> AdminUserRecordResponse:
+    """Approve a pending user account so they can sign in."""
+    user, ent = _get_user_and_entitlement(user_id, session)
+    user.approval_status = "approved"
+    if user.role != "admin":
+        user.role = user.requested_role or "patient"
+    user.approval_note = (body.note.strip() if body and body.note else None)
+    user.reviewed_at = utc_now()
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    diag, sub = _format_entitlements(ent, session)
+    return AdminUserRecordResponse(user=_format_user(user), diagnosis=diag, subscription=sub)
+
+
+@app.post("/admin/users/{user_id}/reject", response_model=AdminUserRecordResponse)
+def admin_reject_user(
+    user_id: str,
+    body: AdminDecisionRequest | None = None,
+    admin_claims: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> AdminUserRecordResponse:
+    """Reject a registration request and prevent sign-in."""
+    if str(admin_claims["sub"]) == user_id:
+        raise HTTPException(status_code=400, detail="Cannot reject your own admin account")
+    user, ent = _get_user_and_entitlement(user_id, session)
+    user.approval_status = "rejected"
+    user.approval_note = (body.note.strip() if body and body.note else None)
+    user.reviewed_at = utc_now()
+    session.add(user)
+    session.commit()
+    session.refresh(user)
+    diag, sub = _format_entitlements(ent, session)
+    return AdminUserRecordResponse(user=_format_user(user), diagnosis=diag, subscription=sub)
+
+
+@app.delete("/admin/reviews/{review_id}")
+def admin_delete_review(
+    review_id: str,
+    _admin: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> dict[str, str]:
+    """Delete a review from the public reviews feed."""
+    review = session.get(Review, review_id)
+    if review is None:
+        raise HTTPException(status_code=404, detail="Review not found")
+    session.delete(review)
+    session.commit()
+    return {"status": "deleted", "id": review_id}
 
 
 @app.post("/billing/diagnosis", response_model=DiagnosisEntitlementResponse)
@@ -494,7 +787,7 @@ def list_reviews(session: Session = Depends(get_session)) -> list[ReviewItemResp
             rating=r.rating,
             comment_en=r.comment_en,
             comment_bn=r.comment_bn,
-            created_at=r.created_at.isoformat(),
+            created_at=_as_utc(r.created_at).isoformat(),
         )
         for r in rows
     ]
@@ -529,7 +822,7 @@ def create_review(
         rating=review.rating,
         comment_en=review.comment_en,
         comment_bn=review.comment_bn,
-        created_at=review.created_at.isoformat(),
+        created_at=_as_utc(review.created_at).isoformat(),
     )
 
 
