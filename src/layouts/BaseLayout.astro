@@ -1,5 +1,6 @@
 ---
 import '@/styles/global.css';
+import { HeaderAccountControl } from '@/components/auth/HeaderAccountControl';
 
 interface Props {
   title: string;
@@ -114,6 +115,7 @@ const schemaGraph = {
           >
             Therapist
           </a>
+          <HeaderAccountControl defaultLocale={lang} client:load />
         </nav>
       </div>
     </header>

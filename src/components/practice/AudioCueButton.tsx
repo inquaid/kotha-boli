@@ -2,10 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Square, Volume2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { lookupStaticTtsAudio } from '@/data/static-tts-manifest';
-
-const ASR_API_BASE = (
-  import.meta.env.PUBLIC_ASR_API_URL || 'http://localhost:8000'
-).replace(/\/$/, '');
+import { ASR_API_BASE } from '@/lib/api-client';
 
 interface AudioCueButtonProps {
   src?: string;

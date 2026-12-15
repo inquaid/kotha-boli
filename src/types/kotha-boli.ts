@@ -120,6 +120,56 @@ export interface PatientProfile {
   totalAttempts: number;
 }
 
+export type UserRole = 'patient' | 'therapist';
+
+export type SubscriptionStatus = 'inactive' | 'active' | 'expired';
+
+export type ReviewRole = 'patient' | 'caregiver' | 'therapist';
+
+export interface UserAccount {
+  id: string;
+  username: string;
+  role: UserRole;
+  patientId: string;
+  name: string;
+  nameBn: string;
+}
+
+export interface AuthSession {
+  token: string | null;
+  user: UserAccount | null;
+}
+
+export interface DiagnosisEntitlement {
+  paid: boolean;
+  feeBdt: number;
+  paidAt?: string | null;
+  txRef?: string | null;
+}
+
+export interface SubscriptionState {
+  status: SubscriptionStatus;
+  planId: 'pack_60_monthly';
+  priceBdt: number;
+  sessionsLimit: number;
+  sessionsUsed: number;
+  sessionsRemaining: number;
+  startedAt?: string | null;
+  expiresAt?: string | null;
+  txRef?: string | null;
+}
+
+export interface ReviewItem {
+  id: string;
+  author: string;
+  authorBn: string;
+  role: ReviewRole;
+  rating: number;
+  commentEn: string;
+  commentBn: string;
+  createdAt: string;
+}
+
 export interface KothaBoliAppState {
   version: number;
   activePatientId: string;
@@ -127,4 +177,9 @@ export interface KothaBoliAppState {
   recordings: SpeechRecordingSummary[];
   words: MispronouncedWordItem[];
   learnedRules: TherapistAdjustmentRule[];
+  auth: AuthSession;
+  diagnosis: DiagnosisEntitlement;
+  subscription: SubscriptionState;
+  consumedSessionKeys: string[];
+  reviews: ReviewItem[];
 }

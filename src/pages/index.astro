@@ -2,6 +2,7 @@
 import BaseLayout from '@/layouts/BaseLayout.astro';
 import HeroPreviewCard from '@/components/static/HeroPreviewCard.astro';
 import PipelineDiagram from '@/components/static/PipelineDiagram.astro';
+import { ReviewsSection } from '@/components/reviews/ReviewsSection';
 ---
 
 <BaseLayout
@@ -82,4 +83,75 @@ import PipelineDiagram from '@/components/static/PipelineDiagram.astro';
       </div>
     </div>
   </section>
+
+  <section class="border-t border-border/80 bg-card/40">
+    <div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-10 sm:px-6 sm:py-12">
+      <div class="flex flex-col gap-1">
+        <h2 class="font-display text-2xl font-bold tracking-tight text-foreground">
+          Simple, Transparent Pricing
+        </h2>
+        <p class="max-w-2xl text-sm text-muted-foreground">
+          Start with a one-time speech diagnosis, then unlock a monthly guided practice package when ready.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div class="flex flex-col justify-between gap-5 rounded-xl border border-border bg-card p-6">
+          <div class="flex flex-col gap-3">
+            <div class="flex items-baseline justify-between gap-3">
+              <h3 class="font-display text-xl font-bold text-foreground">
+                Speech Diagnosis
+              </h3>
+              <span class="font-display text-2xl font-bold text-primary tabular-nums">
+                ৳50 <span class="text-xs font-medium text-muted-foreground">one-time</span>
+              </span>
+            </div>
+            <p class="text-sm leading-relaxed text-muted-foreground">
+              Full Bangla AI speech scan comparing your spoken words against target sentences and mapping every mispronounced word.
+            </p>
+            <ul class="flex flex-col gap-2 text-sm text-foreground">
+              <li>1. Word-by-word error detection (substituted &amp; omitted words)</li>
+              <li>2. Easy-sound anchor discovery from your fluent speech</li>
+              <li>3. Custom 5 to 10 step clinical practice roadmap</li>
+            </ul>
+          </div>
+          <a
+            href="/practice?modal=diagnosis"
+            class="btn-tactile inline-flex h-11 items-center justify-center rounded-lg border border-primary bg-card px-5 text-sm font-semibold text-primary transition-colors hover:bg-primary/5"
+          >
+            Unlock Diagnosis · ৳50
+          </a>
+        </div>
+
+        <div class="flex flex-col justify-between gap-5 rounded-xl border-2 border-primary bg-card p-6">
+          <div class="flex flex-col gap-3">
+            <div class="flex items-baseline justify-between gap-3">
+              <h3 class="font-display text-xl font-bold text-foreground">
+                Guided Practice Package
+              </h3>
+              <span class="font-display text-2xl font-bold text-primary tabular-nums">
+                ৳299 <span class="text-xs font-medium text-muted-foreground">/ month</span>
+              </span>
+            </div>
+            <p class="text-sm leading-relaxed text-muted-foreground">
+              60 dedicated 1-word adaptive therapy sessions valid for 30 days, built for steady home recovery.
+            </p>
+            <ul class="flex flex-col gap-2 text-sm text-foreground">
+              <li>1. 60 guided 1-word therapy sessions per month</li>
+              <li>2. Interactive mouth placement guide with 0.6x slow mode</li>
+              <li>3. Bangladeshi Bangla TTS cues &amp; live AI recalibration</li>
+            </ul>
+          </div>
+          <a
+            href="/practice?modal=subscription"
+            class="btn-tactile inline-flex h-11 items-center justify-center rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            Subscribe · 60 Sessions for ৳299/mo
+          </a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <ReviewsSection defaultLocale="en" client:load />
 </BaseLayout>

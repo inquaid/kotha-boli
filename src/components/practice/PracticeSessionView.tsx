@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ListChecks,
   Loader2,
+  Lock,
+  MessageSquarePlus,
   Mic,
   MicOff,
   RefreshCw,
@@ -18,24 +20,26 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Progress } from '@/components/ui/progress';
 import { AudioCueButton } from '@/components/practice/AudioCueButton';
 import { MouthAnimationGuide } from '@/components/practice/MouthAnimationGuide';
 import { normalizeBanglaWord } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
+import { ASR_API_BASE } from '@/lib/api-client';
 import type {
   AttemptOutcome,
   Locale,
   MispronouncedWordItem,
+  SubscriptionState,
 } from '@/types/kotha-boli';
-
-const ASR_API_BASE = (
-  import.meta.env.PUBLIC_ASR_API_URL || 'http://localhost:8000'
-).replace(/\/$/, '');
 
 interface PracticeSessionViewProps {
   locale: Locale;
   selectedWord?: MispronouncedWordItem;
   hasAnotherWord: boolean;
+  subscription: SubscriptionState;
+  onOpenSubscriptionBilling: () => void;
+  onOpenReviewModal: () => void;
   onRecordAttempt: (outcome: AttemptOutcome) => void;
   onSwitchToNextWord: () => void;
   onGoToSpeak: () => void;
@@ -45,6 +49,9 @@ export function PracticeSessionView({
   locale,
   selectedWord,
   hasAnotherWord,
+  subscription,
+  onOpenSubscriptionBilling,
+  onOpenReviewModal,
   onRecordAttempt,
   onSwitchToNextWord,
   onGoToSpeak,
@@ -71,6 +78,63 @@ export function PracticeSessionView({
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
   }, []);
+
+  const isSubActive = subscription.status === 'active';
+  const hasSessionsLeft = isSubActive && subscription.sessionsRemaining > 0;
+
+  if (!hasSessionsLeft) {
+    const quotaExhausted =
+      isSubActive && subscription.sessionsUsed >= subscription.sessionsLimit;
+
+    return (
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Badge
+              variant="secondary"
+              className="bg-cue-surface text-cue-foreground"
+            >
+              <Lock aria-hidden="true" />
+              <span>
+                {quotaExhausted
+                  ? translate(locale, 'subscription.expiredBadge')
+                  : translate(locale, 'subscription.inactiveBadge')}
+              </span>
+            </Badge>
+          </div>
+          <CardTitle className="pt-1 text-xl">
+            {quotaExhausted
+              ? translate(locale, 'subscription.quotaExhaustedTitle')
+              : translate(locale, 'subscription.lockTitle')}
+          </CardTitle>
+          <CardDescription>
+            {quotaExhausted
+              ? translate(locale, 'subscription.quotaExhaustedDesc')
+              : translate(locale, 'subscription.lockDesc')}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center gap-3">
+          <Button
+            type="button"
+            size="lg"
+            onClick={onOpenSubscriptionBilling}
+            className="btn-tactile"
+          >
+            <Lock data-icon="inline-start" aria-hidden="true" />
+            <span>
+              {quotaExhausted
+                ? translate(locale, 'subscription.renewBtn')
+                : translate(locale, 'subscription.subscribeBtn')}
+            </span>
+          </Button>
+          <Button type="button" variant="outline" onClick={onGoToSpeak}>
+            <ListChecks data-icon="inline-start" aria-hidden="true" />
+            <span>{translate(locale, 'session.goToSpeakBtn')}</span>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (!selectedWord) {
     return (
@@ -300,12 +364,14 @@ export function PracticeSessionView({
               </span>
               <span>{progressPercent}%</span>
             </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-              <div
-                className="h-full rounded-full bg-primary transition-all duration-300"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
+            <Progress
+              value={progressPercent}
+              max={100}
+              aria-label={translate(locale, 'session.stepProgress', {
+                current: clampedStepIdx + 1,
+                total: totalSteps,
+              })}
+            />
           </div>
 
           {recalibrationNote ? (
@@ -348,6 +414,10 @@ export function PracticeSessionView({
                 ) : null}
                 <Button type="button" variant="outline" onClick={onGoToSpeak}>
                   <span>{translate(locale, 'session.newSpeechBtn')}</span>
+                </Button>
+                <Button type="button" variant="secondary" onClick={onOpenReviewModal}>
+                  <MessageSquarePlus data-icon="inline-start" aria-hidden="true" />
+                  <span>{translate(locale, 'reviews.leaveBtn')}</span>
                 </Button>
               </div>
             </div>

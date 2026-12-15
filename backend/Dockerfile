@@ -40,7 +40,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     "nemo_toolkit[asr]>=2.3.0"
 
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --system "edge-tts>=7.0.0"
+    uv pip install --system "edge-tts>=7.0.0" "sqlmodel>=0.0.22" "psycopg[binary]>=3.2.0"
 
 COPY app ./app
 

@@ -1,17 +1,42 @@
-"""FastAPI entrypoint for Bangla ASR, DP word comparison, clinical lexicon, and TTS."""
+"""FastAPI entrypoint for Bangla ASR, DP comparison, auth, billing, reviews, and TTS."""
 
+import asyncio
 from contextlib import asynccontextmanager
+from datetime import timedelta
 import os
 from pathlib import Path
 from typing import Annotated
+import uuid
 
-from fastapi import FastAPI, File, HTTPException, Query, Response, UploadFile
+import anyio
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from sqlmodel import Session, select
 
 from app.asr import BanglaWav2Vec2ASR, ConformerBanglaASR, build_asr_engine
 from app.audio import cleaned_wav_file
+from app.auth import (
+    create_access_token,
+    get_optional_token_payload,
+    get_required_token_payload,
+    hash_password,
+    verify_password,
+)
 from app.compare import align_bangla_sentences
+from app.db import (
+    DIAGNOSIS_FEE_BDT,
+    SUBSCRIPTION_FEE_BDT,
+    SUBSCRIPTION_PLAN_ID,
+    SUBSCRIPTION_SESSIONS_LIMIT,
+    Entitlement,
+    Review,
+    SessionConsumption,
+    User,
+    get_session,
+    init_db,
+    utc_now,
+)
 from app.lexicon import (
     PREDEFINED_SENTENCES,
     build_word_therapy_plan,
@@ -34,14 +59,17 @@ def _allowed_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Preload ASR model once at startup so inference stays warm in VRAM."""
+    """Initialize PostgreSQL/SQLModel tables and preload ASR model into GPU VRAM."""
+    init_db()
+    max_concurrency = max(1, int(os.getenv("ASR_MAX_CONCURRENCY", "2")))
+    app.state.asr_semaphore = asyncio.Semaphore(max_concurrency)
     app.state.asr = build_asr_engine()
     yield
 
 
 app = FastAPI(
     title="Kotha Boli Bangla Speech Therapy API",
-    version="0.4.0",
+    version="0.5.0",
     lifespan=lifespan,
 )
 
@@ -129,6 +157,149 @@ class CompareResponse(BaseModel):
     therapy_plans: list[WordTherapyPlanResponse]
 
 
+class UserProfileResponse(BaseModel):
+    id: str
+    username: str
+    role: str
+    patient_id: str
+    name: str
+    name_bn: str
+
+
+class DiagnosisEntitlementResponse(BaseModel):
+    paid: bool
+    fee_bdt: int
+    paid_at: str | None = None
+    tx_ref: str | None = None
+
+
+class SubscriptionStateResponse(BaseModel):
+    status: str
+    plan_id: str
+    price_bdt: int
+    sessions_limit: int
+    sessions_used: int
+    sessions_remaining: int
+    started_at: str | None = None
+    expires_at: str | None = None
+    tx_ref: str | None = None
+
+
+class AuthSessionResponse(BaseModel):
+    token: str
+    user: UserProfileResponse
+    diagnosis: DiagnosisEntitlementResponse
+    subscription: SubscriptionStateResponse
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=3, max_length=128)
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=64)
+    password: str = Field(..., min_length=4, max_length=128)
+    name: str = Field(..., min_length=2, max_length=120)
+    name_bn: str | None = Field(default=None, max_length=120)
+
+
+class CheckoutRequest(BaseModel):
+    tx_ref: str | None = Field(default=None, max_length=80)
+    payment_method: str = Field(default="bkash", max_length=32)
+
+
+class ConsumeSessionRequest(BaseModel):
+    session_key: str = Field(..., min_length=2, max_length=120)
+    word_text: str = Field(..., min_length=1, max_length=80)
+
+
+class ReviewItemResponse(BaseModel):
+    id: str
+    author: str
+    author_bn: str
+    role: str
+    rating: int
+    comment_en: str
+    comment_bn: str
+    created_at: str
+
+
+class CreateReviewRequest(BaseModel):
+    rating: int = Field(..., ge=1, le=5)
+    comment_en: str = Field(..., min_length=4, max_length=600)
+    comment_bn: str | None = Field(default=None, max_length=600)
+    role: str = Field(default="patient", max_length=24)
+
+
+def _format_entitlements(
+    ent: Entitlement, session: Session
+) -> tuple[DiagnosisEntitlementResponse, SubscriptionStateResponse]:
+    now = utc_now()
+    status = ent.subscription_status
+    if status == "active" and ent.subscription_expires_at and ent.subscription_expires_at <= now:
+        ent.subscription_status = "expired"
+        session.add(ent)
+        session.commit()
+        session.refresh(ent)
+        status = "expired"
+
+    remaining = max(0, ent.sessions_limit - ent.sessions_used) if status == "active" else 0
+    return (
+        DiagnosisEntitlementResponse(
+            paid=ent.diagnosis_paid,
+            fee_bdt=ent.diagnosis_fee_bdt,
+            paid_at=ent.diagnosis_paid_at.isoformat() if ent.diagnosis_paid_at else None,
+            tx_ref=ent.diagnosis_tx_ref,
+        ),
+        SubscriptionStateResponse(
+            status=status,
+            plan_id=ent.subscription_plan,
+            price_bdt=ent.subscription_fee_bdt,
+            sessions_limit=ent.sessions_limit,
+            sessions_used=ent.sessions_used,
+            sessions_remaining=remaining,
+            started_at=ent.subscription_started_at.isoformat()
+            if ent.subscription_started_at
+            else None,
+            expires_at=ent.subscription_expires_at.isoformat()
+            if ent.subscription_expires_at
+            else None,
+            tx_ref=ent.subscription_tx_ref,
+        ),
+    )
+
+
+def _build_auth_response(user: User, ent: Entitlement, session: Session, token: str) -> AuthSessionResponse:
+    diag, sub = _format_entitlements(ent, session)
+    return AuthSessionResponse(
+        token=token,
+        user=UserProfileResponse(
+            id=user.id,
+            username=user.username,
+            role=user.role,
+            patient_id=user.patient_id,
+            name=user.name,
+            name_bn=user.name_bn,
+        ),
+        diagnosis=diag,
+        subscription=sub,
+    )
+
+
+def _get_user_and_entitlement(user_id: str, session: Session) -> tuple[User, Entitlement]:
+    user = session.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="Account not found")
+    ent = session.get(Entitlement, user.id)
+    if ent is None:
+        ent = Entitlement(user_id=user.id)
+        session.add(ent)
+        session.commit()
+        session.refresh(ent)
+    return user, ent
+
+
 @app.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     """Confirm API liveness and loaded ASR engine."""
@@ -137,6 +308,219 @@ def health() -> HealthResponse:
         status="ok",
         model_id=asr.model_id,
         device=asr.device,
+    )
+
+
+@app.post("/auth/login", response_model=AuthSessionResponse)
+def login(
+    body: LoginRequest,
+    session: Session = Depends(get_session),
+) -> AuthSessionResponse:
+    """Authenticate username + password and return bearer token + entitlements."""
+    clean_username = body.username.strip().lower()
+    user = session.exec(select(User).where(User.username == clean_username)).first()
+    if user is None or not verify_password(body.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    _, ent = _get_user_and_entitlement(user.id, session)
+    token = create_access_token(user.id, user.role)
+    return _build_auth_response(user, ent, session, token)
+
+
+@app.post("/auth/register", response_model=AuthSessionResponse)
+def register(
+    body: RegisterRequest,
+    session: Session = Depends(get_session),
+) -> AuthSessionResponse:
+    """Create a new patient account with default unpaid diagnosis and inactive subscription."""
+    clean_username = body.username.strip().lower()
+    existing = session.exec(select(User).where(User.username == clean_username)).first()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Username is already taken")
+
+    user_id = f"usr-{uuid.uuid4().hex[:10]}"
+    patient_id = f"pat-{clean_username}"
+    user = User(
+        id=user_id,
+        username=clean_username,
+        password_hash=hash_password(body.password),
+        role="patient",
+        patient_id=patient_id,
+        name=body.name.strip(),
+        name_bn=(body.name_bn or body.name).strip(),
+    )
+    session.add(user)
+    session.flush()
+
+    ent = Entitlement(
+        user_id=user.id,
+        diagnosis_paid=False,
+        diagnosis_fee_bdt=DIAGNOSIS_FEE_BDT,
+        subscription_status="inactive",
+        subscription_plan=SUBSCRIPTION_PLAN_ID,
+        subscription_fee_bdt=SUBSCRIPTION_FEE_BDT,
+        sessions_limit=SUBSCRIPTION_SESSIONS_LIMIT,
+        sessions_used=0,
+    )
+    session.add(ent)
+    session.commit()
+    session.refresh(user)
+    session.refresh(ent)
+
+    token = create_access_token(user.id, user.role)
+    return _build_auth_response(user, ent, session, token)
+
+
+@app.get("/auth/me", response_model=AuthSessionResponse)
+def auth_me(
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> AuthSessionResponse:
+    """Return authenticated user profile and fresh diagnosis/subscription state."""
+    user, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    token = create_access_token(user.id, user.role)
+    return _build_auth_response(user, ent, session, token)
+
+
+@app.post("/billing/diagnosis", response_model=DiagnosisEntitlementResponse)
+def unlock_diagnosis(
+    body: CheckoutRequest,
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> DiagnosisEntitlementResponse:
+    """Record 50 BDT one-time diagnosis unlock for the authenticated user."""
+    _, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    tx_ref = (body.tx_ref or "").strip() or f"DIAG-{uuid.uuid4().hex[:8].upper()}"
+    ent.diagnosis_paid = True
+    ent.diagnosis_fee_bdt = DIAGNOSIS_FEE_BDT
+    ent.diagnosis_paid_at = utc_now()
+    ent.diagnosis_tx_ref = f"{body.payment_method.upper()}:{tx_ref}"
+    session.add(ent)
+    session.commit()
+    session.refresh(ent)
+    diag, _ = _format_entitlements(ent, session)
+    return diag
+
+
+@app.post("/billing/subscribe", response_model=SubscriptionStateResponse)
+def activate_subscription(
+    body: CheckoutRequest,
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> SubscriptionStateResponse:
+    """Activate 299 BDT / 30-day / 60-session therapy subscription."""
+    _, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    now = utc_now()
+    tx_ref = (body.tx_ref or "").strip() or f"SUB-{uuid.uuid4().hex[:8].upper()}"
+    ent.subscription_status = "active"
+    ent.subscription_plan = SUBSCRIPTION_PLAN_ID
+    ent.subscription_fee_bdt = SUBSCRIPTION_FEE_BDT
+    ent.sessions_limit = SUBSCRIPTION_SESSIONS_LIMIT
+    ent.sessions_used = 0
+    ent.subscription_started_at = now
+    ent.subscription_expires_at = now + timedelta(days=30)
+    ent.subscription_tx_ref = f"{body.payment_method.upper()}:{tx_ref}"
+    session.add(ent)
+    session.commit()
+    session.refresh(ent)
+    _, sub = _format_entitlements(ent, session)
+    return sub
+
+
+@app.post("/therapy/session/consume", response_model=SubscriptionStateResponse)
+def consume_therapy_session(
+    body: ConsumeSessionRequest,
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> SubscriptionStateResponse:
+    """Idempotently consume 1 session from the user's 60-session monthly package."""
+    user, ent = _get_user_and_entitlement(str(claims["sub"]), session)
+    _, sub = _format_entitlements(ent, session)
+    if sub.status != "active":
+        raise HTTPException(
+            status_code=402,
+            detail="Active 299 BDT (60 sessions/month) subscription required",
+        )
+
+    existing = session.exec(
+        select(SessionConsumption).where(
+            SessionConsumption.user_id == user.id,
+            SessionConsumption.session_key == body.session_key,
+        )
+    ).first()
+    if existing is not None:
+        return sub
+
+    if ent.sessions_used >= ent.sessions_limit:
+        raise HTTPException(
+            status_code=402,
+            detail="Monthly 60-session limit reached. Renew package to continue.",
+        )
+
+    session.add(
+        SessionConsumption(
+            user_id=user.id,
+            session_key=body.session_key,
+            word_text=body.word_text,
+        )
+    )
+    ent.sessions_used += 1
+    session.add(ent)
+    session.commit()
+    session.refresh(ent)
+    _, updated_sub = _format_entitlements(ent, session)
+    return updated_sub
+
+
+@app.get("/reviews", response_model=list[ReviewItemResponse])
+def list_reviews(session: Session = Depends(get_session)) -> list[ReviewItemResponse]:
+    """Return latest patient, caregiver, and therapist reviews."""
+    rows = session.exec(select(Review).order_by(Review.created_at.desc()).limit(12)).all()
+    return [
+        ReviewItemResponse(
+            id=r.id,
+            author=r.author_name,
+            author_bn=r.author_name_bn,
+            role=r.role,
+            rating=r.rating,
+            comment_en=r.comment_en,
+            comment_bn=r.comment_bn,
+            created_at=r.created_at.isoformat(),
+        )
+        for r in rows
+    ]
+
+
+@app.post("/reviews", response_model=ReviewItemResponse)
+def create_review(
+    body: CreateReviewRequest,
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> ReviewItemResponse:
+    """Save an authenticated user or therapist review."""
+    user, _ = _get_user_and_entitlement(str(claims["sub"]), session)
+    allowed_role = body.role if body.role in ("patient", "caregiver", "therapist") else user.role
+    review = Review(
+        user_id=user.id,
+        author_name=user.name,
+        author_name_bn=user.name_bn,
+        role=allowed_role,
+        rating=body.rating,
+        comment_en=body.comment_en.strip(),
+        comment_bn=(body.comment_bn or body.comment_en).strip(),
+    )
+    session.add(review)
+    session.commit()
+    session.refresh(review)
+    return ReviewItemResponse(
+        id=review.id,
+        author=review.author_name,
+        author_bn=review.author_name_bn,
+        role=review.role,
+        rating=review.rating,
+        comment_en=review.comment_en,
+        comment_bn=review.comment_bn,
+        created_at=review.created_at.isoformat(),
     )
 
 
@@ -153,15 +537,18 @@ def list_sentences() -> SentencesResponse:
 @app.post("/api/transcribe", response_model=TranscribeResponse)
 async def transcribe_audio(
     file: Annotated[UploadFile, File(description="Recorded spoken Bangla audio clip")],
+    _claims: dict | None = Depends(get_optional_token_payload),
 ) -> TranscribeResponse:
-    """Clean uploaded audio with ffmpeg and transcribe via greedy CTC."""
+    """Clean uploaded audio with ffmpeg and transcribe via greedy CTC with GPU queue guard."""
     payload = await file.read()
     suffix = Path(file.filename or "recording.webm").suffix or ".webm"
 
     try:
         with cleaned_wav_file(payload, suffix=suffix) as (wav_path, audio_ms):
             asr: ConformerBanglaASR | BanglaWav2Vec2ASR = app.state.asr
-            result = asr.transcribe_file(wav_path)
+            semaphore: asyncio.Semaphore = app.state.asr_semaphore
+            async with semaphore:
+                result = await anyio.to_thread.run_sync(asr.transcribe_file, wav_path)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

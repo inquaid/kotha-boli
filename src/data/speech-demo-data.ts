@@ -2,13 +2,16 @@ import { buildClinicalWordProfile } from '@/data/bangla-therapy-lexicon';
 import type {
   ArticulationRigId,
   AttemptOutcome,
+  DiagnosisEntitlement,
   KothaBoliAppState,
   MispronouncedWordItem,
   PatientProfile,
   PhonationType,
   PracticeStepItem,
+  ReviewItem,
   SpeechInputMode,
   SpeechRecordingSummary,
+  SubscriptionState,
   TherapistAdjustmentRule,
   TherapyStageType,
   WordScanToken,
@@ -676,11 +679,77 @@ const SEED_ANALYSIS = analyzeUtterance({
   learnedRules: SEED_LEARNED_RULES,
 });
 
+export const DEFAULT_DIAGNOSIS_ENTITLEMENT: DiagnosisEntitlement = {
+  paid: false,
+  feeBdt: 50,
+  paidAt: null,
+  txRef: null,
+};
+
+export const DEFAULT_SUBSCRIPTION_STATE: SubscriptionState = {
+  status: 'inactive',
+  planId: 'pack_60_monthly',
+  priceBdt: 299,
+  sessionsLimit: 60,
+  sessionsUsed: 0,
+  sessionsRemaining: 0,
+  startedAt: null,
+  expiresAt: null,
+  txRef: null,
+};
+
+export const SEED_REVIEWS: ReviewItem[] = [
+  {
+    id: 'rev-01',
+    author: 'Farhana Yasmin',
+    authorBn: 'ফারহানা ইয়াসমিন',
+    role: 'caregiver',
+    rating: 5,
+    commentEn:
+      "My father could not say 'ভাত' clearly after his stroke. Breaking it down step by step from easy sounds helped him speak confidently in two weeks.",
+    commentBn:
+      "স্ট্রোকের পর আমার বাবা 'ভাত' শব্দটি স্পষ্ট বলতে পারতেন না। সহজ ধ্বনি থেকে ধাপে ধাপে অনুশীলন করে দুই সপ্তাহে আত্মবিশ্বাসের সাথে কথা বলছেন।",
+    createdAt: '2026-12-08T10:00:00.000Z',
+  },
+  {
+    id: 'rev-02',
+    author: 'Md. Tariqul Islam',
+    authorBn: 'মো. তারিকুল ইসলাম',
+    role: 'patient',
+    rating: 5,
+    commentEn:
+      'The 50 taka diagnosis showed my exact consonant mistakes immediately, and 60 sessions per month is more than enough for daily practice at home.',
+    commentBn:
+      'মাত্র ৫০ টাকার ডায়াগনোসিসে আমার ভুল উচ্চারণ সাথে সাথে ধরা পড়েছে, আর মাসে ৬০টি সেশন দিয়ে বাসায় নিয়মিত অনুশীলন করতে পারছি।',
+    createdAt: '2026-12-10T14:30:00.000Z',
+  },
+  {
+    id: 'rev-03',
+    author: 'Dr. Mahmudul Hasan',
+    authorBn: 'ডা. মাহমুদুল হাসান',
+    role: 'therapist',
+    rating: 5,
+    commentEn:
+      'Slow 0.6x mouth placement guidance combined with Bangla Conformer word checks bridges the clinical gap between weekly therapy visits.',
+    commentBn:
+      '০.৬× ধীরগতির মুখের অবস্থান গাইড এবং বাংলা স্পিচ যাচাই রোগীদের সাপ্তাহিক থেরাপি ভিজিটের মাঝের শূন্যতা পূরণ করে।',
+    createdAt: '2026-12-12T09:15:00.000Z',
+  },
+];
+
 export const INITIAL_APP_STATE: KothaBoliAppState = {
-  version: 7,
+  version: 8,
   activePatientId: 'pat-karim',
   patients: SEED_PATIENTS,
   recordings: [SEED_ANALYSIS.recording],
   words: SEED_ANALYSIS.newWords,
   learnedRules: SEED_LEARNED_RULES,
+  auth: {
+    token: null,
+    user: null,
+  },
+  diagnosis: DEFAULT_DIAGNOSIS_ENTITLEMENT,
+  subscription: DEFAULT_SUBSCRIPTION_STATE,
+  consumedSessionKeys: [],
+  reviews: SEED_REVIEWS,
 };

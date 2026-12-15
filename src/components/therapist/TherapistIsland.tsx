@@ -3,12 +3,15 @@ import {
   ArrowRight,
   Brain,
   CheckCircle2,
+  KeyRound,
   Languages,
   SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { LOCALE_CHANGE_EVENT } from '@/components/auth/HeaderAccountControl';
+import { LoginModal } from '@/components/auth/LoginModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,7 +30,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Toaster } from '@/components/ui/sonner';
 import {
   Table,
   TableBody,
@@ -41,7 +43,7 @@ import {
   makePracticeSteps,
 } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
-import { loadAppState, saveAppState } from '@/lib/demo-store';
+import { APP_STATE_EVENT, loadAppState, saveAppState } from '@/lib/demo-store';
 import type {
   KothaBoliAppState,
   Locale,
@@ -82,10 +84,14 @@ export function TherapistIsland() {
     useState<KothaBoliAppState>(INITIAL_APP_STATE);
   const [patientFilter, setPatientFilter] = useState<string>('all');
   const [draft, setDraft] = useState<EditorDraft | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
 
   useEffect(() => {
     setHydrated(true);
-    setAppState(loadAppState());
+    const sync = () => setAppState(loadAppState());
+    sync();
+    window.addEventListener(APP_STATE_EVENT, sync);
+    return () => window.removeEventListener(APP_STATE_EVENT, sync);
   }, []);
 
   const updateState = (next: KothaBoliAppState) => {
@@ -193,13 +199,70 @@ export function TherapistIsland() {
     return locale === 'bn' ? found.nameBn : found.name;
   };
 
+  const isTherapist = appState.auth.user?.role === 'therapist';
+
+  if (!hydrated || !isTherapist) {
+    return (
+      <section
+        data-hydrated={hydrated ? 'true' : 'false'}
+        className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-10 sm:px-6"
+      >
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between gap-2">
+              <Badge variant="secondary">
+                {translate(locale, 'app.therapistBadge')}
+              </Badge>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const nextLocale: Locale = locale === 'bn' ? 'en' : 'bn';
+                  setLocale(nextLocale);
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(
+                      new CustomEvent(LOCALE_CHANGE_EVENT, { detail: nextLocale }),
+                    );
+                  }
+                }}
+              >
+                <Languages data-icon="inline-start" aria-hidden="true" />
+                <span>{translate(locale, 'lang.toggle')}</span>
+              </Button>
+            </div>
+            <CardTitle className="pt-2 text-xl">
+              {translate(locale, 'auth.therapistGateTitle')}
+            </CardTitle>
+            <CardDescription>
+              {translate(locale, 'auth.therapistGateDesc')}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button type="button" onClick={() => setLoginOpen(true)}>
+              <KeyRound data-icon="inline-start" aria-hidden="true" />
+              <span>{translate(locale, 'auth.loginBtn')}</span>
+            </Button>
+          </CardContent>
+        </Card>
+
+        <LoginModal
+          open={loginOpen}
+          onOpenChange={setLoginOpen}
+          locale={locale}
+          defaultRoleHint="therapist"
+          hintMessage={translate(locale, 'auth.therapistGateDesc')}
+          onAuthenticated={(next) => setAppState(next)}
+        />
+      </section>
+    );
+  }
+
   return (
     <section
       data-hydrated={hydrated ? 'true' : 'false'}
       className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8"
     >
-      <Toaster position="bottom-right" />
-
       <div className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -227,7 +290,15 @@ export function TherapistIsland() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => setLocale((prev) => (prev === 'bn' ? 'en' : 'bn'))}
+            onClick={() => {
+              const nextLocale: Locale = locale === 'bn' ? 'en' : 'bn';
+              setLocale(nextLocale);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(
+                  new CustomEvent(LOCALE_CHANGE_EVENT, { detail: nextLocale }),
+                );
+              }
+            }}
           >
             <Languages data-icon="inline-start" aria-hidden="true" />
             <span>{translate(locale, 'lang.toggle')}</span>

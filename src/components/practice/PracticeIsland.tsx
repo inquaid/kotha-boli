@@ -1,8 +1,27 @@
 import { useEffect, useState } from 'react';
-import { BarChart3, Languages, Mic, PlayCircle } from 'lucide-react';
+import {
+  BarChart3,
+  CheckCircle2,
+  Languages,
+  Lock,
+  Mic,
+  PlayCircle,
+  Sparkles,
+} from 'lucide-react';
 import { toast } from 'sonner';
+import { LOCALE_CHANGE_EVENT } from '@/components/auth/HeaderAccountControl';
+import { LoginModal } from '@/components/auth/LoginModal';
+import {
+  BillingModal,
+  type BillingMode,
+} from '@/components/billing/BillingModal';
+import { PracticeSessionView } from '@/components/practice/PracticeSessionView';
+import { ProgressPanel } from '@/components/practice/ProgressPanel';
+import { SpeakFirstPanel } from '@/components/practice/SpeakFirstPanel';
+import { ReviewModal } from '@/components/reviews/ReviewModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import {
   Select,
   SelectContent,
@@ -10,11 +29,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Toaster } from '@/components/ui/sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { PracticeSessionView } from '@/components/practice/PracticeSessionView';
-import { ProgressPanel } from '@/components/practice/ProgressPanel';
-import { SpeakFirstPanel } from '@/components/practice/SpeakFirstPanel';
 import {
   analyzeUtterance,
   buildRecordingFromComparison,
@@ -24,6 +39,11 @@ import {
 } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
 import {
+  ASR_API_BASE,
+  consumeTherapySessionApi,
+} from '@/lib/api-client';
+import {
+  APP_STATE_EVENT,
   loadAppState,
   resetAppState,
   saveAppState,
@@ -58,10 +78,6 @@ interface CompareApiResponse {
   therapy_plans?: BackendTherapyPlanPayload[];
 }
 
-const ASR_API_BASE = (
-  import.meta.env.PUBLIC_ASR_API_URL || 'http://localhost:8000'
-).replace(/\/$/, '');
-
 async function compareViaBackend(
   desiredSentence: string,
   spokenText: string,
@@ -95,25 +111,68 @@ export function PracticeIsland() {
   const [selectedWordId, setSelectedWordId] = useState<string | undefined>(
     INITIAL_APP_STATE.words[0]?.id,
   );
+  const [billingOpen, setBillingOpen] = useState(false);
+  const [billingMode, setBillingMode] = useState<BillingMode>('diagnosis');
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginHint, setLoginHint] = useState<string | null>(null);
+  const [postLoginTarget, setPostLoginTarget] = useState<
+    'billing' | 'review' | null
+  >(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
 
   useEffect(() => {
     setHydrated(true);
-    const loaded = loadAppState();
-    setAppState(loaded);
-    const latestRec = loaded.recordings.find(
-      (r) => r.patientId === loaded.activePatientId,
-    );
-    const firstWord = loaded.words.find(
-      (w) =>
-        w.patientId === loaded.activePatientId &&
-        (!latestRec || w.recordingId === latestRec.id),
-    );
-    setSelectedWordId(firstWord?.id);
+    const syncFromStore = () => {
+      const loaded = loadAppState();
+      setAppState(loaded);
+      const latestRec = loaded.recordings.find(
+        (r) => r.patientId === loaded.activePatientId,
+      );
+      const firstWord = loaded.words.find(
+        (w) =>
+          w.patientId === loaded.activePatientId &&
+          (!latestRec || w.recordingId === latestRec.id),
+      );
+      setSelectedWordId((prev) => prev ?? firstWord?.id);
+    };
+    syncFromStore();
+
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const modalParam = params.get('modal');
+      if (modalParam === 'diagnosis' || modalParam === 'subscription') {
+        setBillingMode(modalParam);
+        setBillingOpen(true);
+      }
+      if (params.get('tab') === 'session') {
+        setActiveTab('session');
+      }
+      window.addEventListener(APP_STATE_EVENT, syncFromStore);
+      return () => window.removeEventListener(APP_STATE_EVENT, syncFromStore);
+    }
   }, []);
 
   const updateState = (next: KothaBoliAppState) => {
     setAppState(next);
     saveAppState(next);
+  };
+
+  const openBilling = (mode: BillingMode) => {
+    setBillingMode(mode);
+    if (!appState.auth.token) {
+      openLoginWithHint(translate(locale, 'billing.signInFirstHint'), 'billing');
+      return;
+    }
+    setBillingOpen(true);
+  };
+
+  const openLoginWithHint = (
+    hint: string,
+    target: 'billing' | 'review',
+  ) => {
+    setLoginHint(hint);
+    setPostLoginTarget(target);
+    setLoginOpen(true);
   };
 
   const activePatient =
@@ -131,6 +190,11 @@ export function PracticeIsland() {
     ? patientWords.filter((w) => w.recordingId === latestRecording.id)
     : [];
   const activeQueueCount = currentScanWords.filter((w) => !w.mastered).length;
+  const masteredWordsCount = patientWords.filter((w) => w.mastered).length;
+  const overallMasteryPct =
+    patientWords.length > 0
+      ? Math.round((masteredWordsCount / patientWords.length) * 100)
+      : 0;
   const selectedWord =
     currentScanWords.find((w) => w.id === selectedWordId) ??
     patientWords.find((w) => w.id === selectedWordId) ??
@@ -138,6 +202,11 @@ export function PracticeIsland() {
   const nextUnmasteredWord = currentScanWords.find(
     (w) => !w.mastered && w.id !== selectedWord?.id,
   );
+
+  const isPatientLockedToAccount = appState.auth.user?.role === 'patient';
+  const isSubActive =
+    appState.subscription.status === 'active' &&
+    appState.subscription.sessionsRemaining > 0;
 
   const handlePatientChange = (patientId: string) => {
     const latestRec = appState.recordings.find(
@@ -199,8 +268,6 @@ export function PracticeIsland() {
           learnedRules: appState.learnedRules,
         });
 
-    // Replace active unmastered queue for this patient with the fresh scan's mapped mismatches
-    // while retaining other patients' words and previously mastered progress history.
     const preservedWords = appState.words.filter(
       (w) => w.patientId !== activePatient.id || w.mastered,
     );
@@ -233,12 +300,51 @@ export function PracticeIsland() {
     );
   };
 
-  const handleSelectWord = (wordId: string) => {
+  const consumeWordSessionIfNeeded = async (
+    wordId: string,
+    baseState: KothaBoliAppState,
+  ) => {
+    const chosenWord = baseState.words.find((w) => w.id === wordId);
+    if (
+      !chosenWord ||
+      !baseState.auth.token ||
+      baseState.subscription.status !== 'active' ||
+      baseState.subscription.sessionsRemaining <= 0
+    ) {
+      return;
+    }
+    const sessionKey = `${activePatient.id}:${chosenWord.recordingId}:${chosenWord.id}`;
+    if (baseState.consumedSessionKeys.includes(sessionKey)) return;
+
+    try {
+      const res = await consumeTherapySessionApi(
+        baseState.auth.token,
+        baseState.subscription,
+        baseState.consumedSessionKeys,
+        sessionKey,
+        chosenWord.expectedWord,
+      );
+      const current = loadAppState();
+      const nextKeys = res.alreadyConsumed
+        ? current.consumedSessionKeys
+        : [...current.consumedSessionKeys, sessionKey];
+      updateState({
+        ...current,
+        subscription: res.subscription,
+        consumedSessionKeys: nextKeys,
+      });
+    } catch {
+      // Lock state in PracticeSessionView handles missing/exhausted quota
+    }
+  };
+
+  const handleSelectWord = async (wordId: string) => {
     setSelectedWordId(wordId);
     setActiveTab('session');
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+    await consumeWordSessionIfNeeded(wordId, appState);
   };
 
   const handleRecordAttempt = (outcome: AttemptOutcome) => {
@@ -256,6 +362,7 @@ export function PracticeIsland() {
       ),
     };
     updateState(nextState);
+    void consumeWordSessionIfNeeded(updatedWord.id, nextState);
   };
 
   const handleResetDemo = () => {
@@ -273,42 +380,159 @@ export function PracticeIsland() {
       data-hydrated={hydrated ? 'true' : 'false'}
       className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8"
     >
-      <Toaster position="bottom-right" />
+      <div className="flex flex-col gap-3 rounded-xl border border-border bg-card px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Badge variant="secondary" className="text-xs">
+              {translate(locale, 'app.patientBadge')}
+            </Badge>
+            {isPatientLockedToAccount ? (
+              <span className="font-bengali text-sm font-semibold text-foreground">
+                {locale === 'bn' ? activePatient.nameBn : activePatient.name}
+              </span>
+            ) : (
+              <Select
+                value={activePatient.id}
+                onValueChange={handlePatientChange}
+              >
+                <SelectTrigger
+                  aria-label={translate(locale, 'patient.switchLabel')}
+                  className="font-bengali min-w-44"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {appState.patients.map((p) => (
+                    <SelectItem
+                      key={p.id}
+                      value={p.id}
+                      className="font-bengali"
+                    >
+                      {locale === 'bn' ? p.nameBn : p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Badge variant="secondary" className="text-xs">
-            {translate(locale, 'app.patientBadge')}
-          </Badge>
-          <Select
-            value={activePatient.id}
-            onValueChange={handlePatientChange}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const nextLocale: Locale = locale === 'bn' ? 'en' : 'bn';
+              setLocale(nextLocale);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(
+                  new CustomEvent(LOCALE_CHANGE_EVENT, { detail: nextLocale }),
+                );
+              }
+            }}
           >
-            <SelectTrigger
-              aria-label={translate(locale, 'patient.switchLabel')}
-              className="font-bengali min-w-44"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {appState.patients.map((p) => (
-                <SelectItem key={p.id} value={p.id} className="font-bengali">
-                  {locale === 'bn' ? p.nameBn : p.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            <Languages data-icon="inline-start" aria-hidden="true" />
+            <span>{translate(locale, 'lang.toggle')}</span>
+          </Button>
         </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => setLocale((prev) => (prev === 'bn' ? 'en' : 'bn'))}
-        >
-          <Languages data-icon="inline-start" aria-hidden="true" />
-          <span>{translate(locale, 'lang.toggle')}</span>
-        </Button>
+        <div className="grid grid-cols-1 gap-3 border-t border-border/70 pt-3 md:grid-cols-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/25 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {appState.diagnosis.paid ? (
+                <Badge className="bg-positive-surface text-positive-foreground">
+                  <CheckCircle2 aria-hidden="true" />
+                  <span>{translate(locale, 'diagnosis.paidBadge')}</span>
+                </Badge>
+              ) : (
+                <Badge
+                  variant="secondary"
+                  className="bg-cue-surface text-cue-foreground"
+                >
+                  <Lock aria-hidden="true" />
+                  <span>{translate(locale, 'diagnosis.lockedBadge')}</span>
+                </Badge>
+              )}
+              {isSubActive ? (
+                <Badge variant="secondary" className="tabular-nums">
+                  <Sparkles aria-hidden="true" />
+                  <span>
+                    {translate(locale, 'subscription.activeBadge', {
+                      remaining: appState.subscription.sessionsRemaining,
+                      limit: appState.subscription.sessionsLimit,
+                    })}
+                  </span>
+                </Badge>
+              ) : (
+                <Badge variant="outline">
+                  {translate(locale, 'subscription.inactiveBadge')}
+                </Badge>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {!appState.diagnosis.paid ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  onClick={() => openBilling('diagnosis')}
+                >
+                  {translate(locale, 'diagnosis.unlockBtn')}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="xs"
+                variant={isSubActive ? 'ghost' : 'default'}
+                onClick={() => openBilling('subscription')}
+              >
+                {isSubActive
+                  ? translate(locale, 'subscription.manageBtn')
+                  : translate(locale, 'subscription.subscribeBtn')}
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-center gap-1.5 rounded-lg border border-border bg-muted/25 px-3 py-2">
+            <div className="flex items-center justify-between text-xs font-medium tabular-nums">
+              <span className="text-muted-foreground">
+                {isSubActive
+                  ? translate(locale, 'progress.sessionQuotaLabel', {
+                      remaining: appState.subscription.sessionsRemaining,
+                      limit: appState.subscription.sessionsLimit,
+                    })
+                  : translate(locale, 'progress.overallMasteryLabel', {
+                      mastered: masteredWordsCount,
+                      total: patientWords.length,
+                    })}
+              </span>
+              <span className="text-foreground">
+                {isSubActive
+                  ? `${appState.subscription.sessionsRemaining}/${appState.subscription.sessionsLimit}`
+                  : `${overallMasteryPct}%`}
+              </span>
+            </div>
+            <Progress
+              value={
+                isSubActive
+                  ? appState.subscription.sessionsRemaining
+                  : overallMasteryPct
+              }
+              max={isSubActive ? appState.subscription.sessionsLimit : 100}
+              tone={isSubActive ? 'primary' : 'positive'}
+              aria-label={
+                isSubActive
+                  ? translate(locale, 'progress.sessionQuotaLabel', {
+                      remaining: appState.subscription.sessionsRemaining,
+                      limit: appState.subscription.sessionsLimit,
+                    })
+                  : translate(locale, 'progress.overallMasteryLabel', {
+                      mastered: masteredWordsCount,
+                      total: patientWords.length,
+                    })
+              }
+            />
+          </div>
+        </div>
       </div>
 
       <Tabs
@@ -317,21 +541,42 @@ export function PracticeIsland() {
         className="flex flex-col gap-5"
       >
         <TabsList className="grid h-auto w-full grid-cols-3 gap-1 rounded-xl p-1">
-          <TabsTrigger value="speak" className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm">
-            <Mic className="hidden size-4 shrink-0 sm:inline-block" aria-hidden="true" />
+          <TabsTrigger
+            value="speak"
+            className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm"
+          >
+            <Mic
+              className="hidden size-4 shrink-0 sm:inline-block"
+              aria-hidden="true"
+            />
             <span>{translate(locale, 'patient.tab.speak')}</span>
             {activeQueueCount > 0 ? (
-              <Badge variant="secondary" className="shrink-0 px-1.5 tabular-nums">
+              <Badge
+                variant="secondary"
+                className="shrink-0 px-1.5 tabular-nums"
+              >
                 {activeQueueCount}
               </Badge>
             ) : null}
           </TabsTrigger>
-          <TabsTrigger value="session" className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm">
-            <PlayCircle className="hidden size-4 shrink-0 sm:inline-block" aria-hidden="true" />
+          <TabsTrigger
+            value="session"
+            className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm"
+          >
+            <PlayCircle
+              className="hidden size-4 shrink-0 sm:inline-block"
+              aria-hidden="true"
+            />
             <span>{translate(locale, 'patient.tab.session')}</span>
           </TabsTrigger>
-          <TabsTrigger value="progress" className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm">
-            <BarChart3 className="hidden size-4 shrink-0 sm:inline-block" aria-hidden="true" />
+          <TabsTrigger
+            value="progress"
+            className="gap-1 px-1.5 py-2 text-xs sm:gap-1.5 sm:px-3 sm:py-2.5 sm:text-sm"
+          >
+            <BarChart3
+              className="hidden size-4 shrink-0 sm:inline-block"
+              aria-hidden="true"
+            />
             <span>{translate(locale, 'patient.tab.progress')}</span>
           </TabsTrigger>
         </TabsList>
@@ -341,6 +586,8 @@ export function PracticeIsland() {
             locale={locale}
             latestRecording={latestRecording}
             scanWords={currentScanWords}
+            diagnosisPaid={appState.diagnosis.paid}
+            onOpenDiagnosisBilling={() => openBilling('diagnosis')}
             onAnalyzeSpeech={handleAnalyzeSpeech}
             onSelectWord={handleSelectWord}
             onResetDemo={handleResetDemo}
@@ -352,10 +599,13 @@ export function PracticeIsland() {
             locale={locale}
             selectedWord={selectedWord}
             hasAnotherWord={Boolean(nextUnmasteredWord)}
+            subscription={appState.subscription}
+            onOpenSubscriptionBilling={() => openBilling('subscription')}
+            onOpenReviewModal={() => setReviewOpen(true)}
             onRecordAttempt={handleRecordAttempt}
             onSwitchToNextWord={() => {
               if (nextUnmasteredWord) {
-                setSelectedWordId(nextUnmasteredWord.id);
+                void handleSelectWord(nextUnmasteredWord.id);
               }
             }}
             onGoToSpeak={() => setActiveTab('speak')}
@@ -368,9 +618,45 @@ export function PracticeIsland() {
             patient={activePatient}
             words={patientWords}
             recordings={patientRecordings}
+            diagnosis={appState.diagnosis}
+            subscription={appState.subscription}
+            onOpenBilling={openBilling}
           />
         </TabsContent>
       </Tabs>
+
+      <BillingModal
+        open={billingOpen}
+        onOpenChange={setBillingOpen}
+        mode={billingMode}
+        locale={locale}
+        onRequireLogin={(hint) => openLoginWithHint(hint, 'billing')}
+        onCompleted={(next) => setAppState(next)}
+      />
+
+      <LoginModal
+        open={loginOpen}
+        onOpenChange={setLoginOpen}
+        locale={locale}
+        hintMessage={loginHint}
+        onAuthenticated={(next) => {
+          setAppState(next);
+          if (postLoginTarget === 'billing') {
+            setBillingOpen(true);
+          } else if (postLoginTarget === 'review') {
+            setReviewOpen(true);
+          }
+          setPostLoginTarget(null);
+        }}
+      />
+
+      <ReviewModal
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        locale={locale}
+        onRequireLogin={(hint) => openLoginWithHint(hint, 'review')}
+        onSubmitted={(next) => setAppState(next)}
+      />
     </section>
   );
 }

@@ -1,14 +1,36 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=kothaboli
+      - POSTGRES_USER=kothaboli
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-kothaboli_dev_pass}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kothaboli -d kothaboli"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   asr:
+    restart: unless-stopped
     build:
       context: ./backend
       dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8000:8000"
     environment:
       - ASR_ENGINE=conformer
       - TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
       - TTS_CACHE_DIR=/root/.cache/kotha_tts
+      - DATABASE_URL=postgresql+psycopg://kothaboli:${POSTGRES_PASSWORD:-kothaboli_dev_pass}@postgres:5432/kothaboli
+      - AUTH_SECRET=${AUTH_SECRET:-kotha-boli-dev-secret-change-in-prod}
+      - ASR_MAX_CONCURRENCY=2
     volumes:
       - hf_cache:/root/.cache/huggingface
       - tts_cache:/root/.cache/kotha_tts
@@ -23,3 +45,4 @@ services:
 volumes:
   hf_cache:
   tts_cache:
+  pg_data:

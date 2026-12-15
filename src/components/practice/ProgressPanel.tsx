@@ -1,5 +1,7 @@
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts';
+import { CheckCircle2, Lock, Sparkles } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
   Card,
   CardContent,
@@ -15,12 +17,15 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@/components/ui/chart';
+import { Progress } from '@/components/ui/progress';
 import { translate } from '@/i18n';
 import type {
+  DiagnosisEntitlement,
   Locale,
   MispronouncedWordItem,
   PatientProfile,
   SpeechRecordingSummary,
+  SubscriptionState,
 } from '@/types/kotha-boli';
 
 interface ProgressPanelProps {
@@ -28,6 +33,9 @@ interface ProgressPanelProps {
   patient: PatientProfile;
   words: MispronouncedWordItem[];
   recordings: SpeechRecordingSummary[];
+  diagnosis: DiagnosisEntitlement;
+  subscription: SubscriptionState;
+  onOpenBilling: (mode: 'diagnosis' | 'subscription') => void;
 }
 
 export function ProgressPanel({
@@ -35,9 +43,21 @@ export function ProgressPanel({
   patient,
   words,
   recordings,
+  diagnosis,
+  subscription,
+  onOpenBilling,
 }: ProgressPanelProps) {
   const masteredCount = words.filter((w) => w.mastered).length;
   const activeCount = words.length - masteredCount;
+  const masteryPct =
+    words.length > 0 ? Math.round((masteredCount / words.length) * 100) : 0;
+  const isSubActive = subscription.status === 'active';
+  const formattedExpiry = subscription.expiresAt
+    ? new Date(subscription.expiresAt).toLocaleDateString(
+        locale === 'bn' ? 'bn-BD' : 'en-US',
+        { month: 'short', day: 'numeric', year: 'numeric' },
+      )
+    : null;
 
   const chartData = words.map((word) => ({
     word: word.expectedWord,
@@ -58,6 +78,99 @@ export function ProgressPanel({
 
   return (
     <div className="flex flex-col gap-5">
+      <Card>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-1">
+            <CardTitle>{translate(locale, 'progress.planCardTitle')}</CardTitle>
+            <CardDescription>
+              {translate(locale, 'progress.planCardDesc')}
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {diagnosis.paid ? (
+              <Badge className="bg-positive-surface text-positive-foreground">
+                <CheckCircle2 aria-hidden="true" />
+                <span>{translate(locale, 'diagnosis.paidBadge')}</span>
+              </Badge>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onOpenBilling('diagnosis')}
+              >
+                <Lock data-icon="inline-start" aria-hidden="true" />
+                <span>{translate(locale, 'diagnosis.unlockBtn')}</span>
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant={isSubActive ? 'secondary' : 'default'}
+              onClick={() => onOpenBilling('subscription')}
+            >
+              <Sparkles data-icon="inline-start" aria-hidden="true" />
+              <span>
+                {isSubActive
+                  ? translate(locale, 'subscription.manageBtn')
+                  : translate(locale, 'subscription.subscribeBtn')}
+              </span>
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/25 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-medium">
+              <span className="text-foreground">
+                {translate(locale, 'progress.sessionQuotaLabel', {
+                  remaining: subscription.sessionsRemaining,
+                  limit: subscription.sessionsLimit,
+                })}
+              </span>
+              {formattedExpiry ? (
+                <span className="text-muted-foreground tabular-nums">
+                  {translate(locale, 'subscription.expiresOn', {
+                    date: formattedExpiry,
+                  })}
+                </span>
+              ) : null}
+            </div>
+            <Progress
+              value={subscription.sessionsRemaining}
+              max={subscription.sessionsLimit}
+              tone={subscription.sessionsRemaining > 10 ? 'primary' : 'cue'}
+              aria-label={translate(locale, 'progress.sessionQuotaLabel', {
+                remaining: subscription.sessionsRemaining,
+                limit: subscription.sessionsLimit,
+              })}
+            />
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-xl border border-border bg-muted/25 p-4">
+            <div className="flex items-center justify-between gap-2 text-xs font-medium">
+              <span className="text-foreground">
+                {translate(locale, 'progress.overallMasteryLabel', {
+                  mastered: masteredCount,
+                  total: words.length,
+                })}
+              </span>
+              <span className="text-positive-foreground tabular-nums">
+                {masteryPct}%
+              </span>
+            </div>
+            <Progress
+              value={masteryPct}
+              max={100}
+              tone="positive"
+              aria-label={translate(locale, 'progress.overallMasteryLabel', {
+                mastered: masteredCount,
+                total: words.length,
+              })}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">

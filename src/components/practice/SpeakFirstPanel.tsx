@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Loader2,
+  Lock,
   Mic,
   MicOff,
   RotateCcw,
@@ -35,6 +36,7 @@ import {
   SAMPLE_SPEECH_PRESETS,
 } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
+import { ASR_API_BASE } from '@/lib/api-client';
 import type {
   Locale,
   MispronouncedWordItem,
@@ -49,10 +51,6 @@ interface TranscribeApiResponse {
   audio_ms: number;
   latency_ms: number;
 }
-
-const ASR_API_BASE = (
-  import.meta.env.PUBLIC_ASR_API_URL || 'http://localhost:8000'
-).replace(/\/$/, '');
 
 function pickSupportedMimeType(): string {
   if (typeof MediaRecorder === 'undefined') return '';
@@ -69,6 +67,8 @@ interface SpeakFirstPanelProps {
   locale: Locale;
   latestRecording?: SpeechRecordingSummary;
   scanWords: MispronouncedWordItem[];
+  diagnosisPaid: boolean;
+  onOpenDiagnosisBilling: () => void;
   onAnalyzeSpeech: (payload: {
     mode: SpeechInputMode;
     spokenText: string;
@@ -82,6 +82,8 @@ export function SpeakFirstPanel({
   locale,
   latestRecording,
   scanWords,
+  diagnosisPaid,
+  onOpenDiagnosisBilling,
   onAnalyzeSpeech,
   onSelectWord,
   onResetDemo,
@@ -662,6 +664,40 @@ export function SpeakFirstPanel({
                 <div className="flex items-center gap-2.5 rounded-xl border border-positive/30 bg-positive-surface/40 p-4 text-sm text-positive-foreground">
                   <CheckCircle2 className="size-5 shrink-0" aria-hidden="true" />
                   <span>{translate(locale, 'scan.wordArrayEmpty')}</span>
+                </div>
+              ) : !diagnosisPaid ? (
+                <div className="flex flex-col gap-4 rounded-xl border border-primary/30 bg-primary/5 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Badge variant="secondary" className="bg-cue-surface text-cue-foreground">
+                      <Lock aria-hidden="true" />
+                      <span>{translate(locale, 'diagnosis.lockedBadge')}</span>
+                    </Badge>
+                    <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                      {translate(locale, 'diagnosis.previewSummary', {
+                        pct: latestRecording.accuracyPct,
+                        wrong: scanWords.length,
+                      })}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <h3 className="font-display text-base font-bold text-foreground">
+                      {translate(locale, 'diagnosis.unlockCardTitle')}
+                    </h3>
+                    <p className="max-w-2xl text-sm text-muted-foreground">
+                      {translate(locale, 'diagnosis.unlockCardDesc')}
+                    </p>
+                  </div>
+                  <div>
+                    <Button
+                      type="button"
+                      size="lg"
+                      onClick={onOpenDiagnosisBilling}
+                      className="btn-tactile"
+                    >
+                      <Lock data-icon="inline-start" aria-hidden="true" />
+                      <span>{translate(locale, 'diagnosis.unlockBtn')}</span>
+                    </Button>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
