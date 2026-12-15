@@ -153,7 +153,7 @@
   "auth.rolePatientOption": "রোগী",
   "auth.roleTherapistOption": "থেরাপিস্ট",
   "auth.pendingTitle": "নিবন্ধন জমা হয়েছে · অ্যাডমিন অনুমোদনের অপেক্ষায়",
-  "auth.pendingDesc": "{{name}} ({{username}}) এর রোগী অ্যাকাউন্ট আবেদন পাঠানো হয়েছে। অ্যাডমিন অনুমোদন করলে লগইন করতে পারবেন।",
+  "auth.pendingDesc": "{{name}} ({{username}}) এর {{role}} অ্যাকাউন্ট আবেদন পাঠানো হয়েছে। অ্যাডমিন অনুমোদন করলে লগইন করতে পারবেন।",
   "auth.backToLoginBtn": "লগইনে ফিরে যান",
   "auth.passwordLabel": "পাসওয়ার্ড",
   "auth.passwordPlaceholder": "পাসওয়ার্ড লিখুন",

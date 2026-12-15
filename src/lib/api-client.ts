@@ -456,10 +456,8 @@ export async function registerWithPassword(payload: {
     };
   } catch (err) {
     if (!isNetworkOrMissingRoute(err)) throw err;
-    if (requestedRole !== 'patient') {
-      throw new Error(
-        'New account registrations are currently open for patients only.',
-      );
+    if (requestedRole !== 'patient' && requestedRole !== 'therapist') {
+      throw new Error("Account type must be either 'patient' or 'therapist'.");
     }
     const cleanUser = payload.username.trim().toLowerCase();
     const cleanEmail = payload.email.trim().toLowerCase();
@@ -492,10 +490,10 @@ export async function registerWithPassword(payload: {
       username: cleanUser,
       email: cleanEmail,
       phone: cleanPhone,
-      role: 'patient',
-      requestedRole: 'patient',
+      role: requestedRole,
+      requestedRole,
       approvalStatus: 'pending',
-      patientId: `pat-${cleanUser}`,
+      patientId: requestedRole === 'patient' ? `pat-${cleanUser}` : 'pat-karim',
       name: payload.name.trim(),
       nameBn: payload.name.trim(),
       createdAt: now,

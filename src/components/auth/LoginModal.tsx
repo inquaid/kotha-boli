@@ -1,5 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Clock, KeyRound, Loader2, LogIn, UserCheck, UserPlus } from 'lucide-react';
+import {
+  Clock,
+  KeyRound,
+  Loader2,
+  LogIn,
+  Stethoscope,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -42,6 +50,7 @@ export function LoginModal({
   onAuthenticated,
 }: LoginModalProps) {
   const [tab, setTab] = useState<'login' | 'register'>('login');
+  const [accountType, setAccountType] = useState<'patient' | 'therapist'>('patient');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
   const [phone, setPhone] = useState('');
@@ -56,6 +65,7 @@ export function LoginModal({
     if (open) {
       setErrorMsg(null);
       setPendingUser(null);
+      setAccountType(defaultRoleHint === 'therapist' ? 'therapist' : 'patient');
       if (defaultRoleHint === 'therapist' && !identifier) {
         setIdentifier('therapist');
         setPassword('therapist123');
@@ -100,9 +110,10 @@ export function LoginModal({
           phone,
           email,
           password,
-          requestedRole: 'patient',
+          requestedRole: accountType,
         });
         setPendingUser(pendingResult.user);
+        setAccountType('patient');
         setName('');
         setUsername('');
         setPhone('');
@@ -146,6 +157,15 @@ export function LoginModal({
               {translate(locale, 'auth.pendingDesc', {
                 name: pendingUser.name,
                 username: pendingUser.username,
+                role:
+                  locale === 'en'
+                    ? (pendingUser.requestedRole === 'therapist'
+                        ? translate(locale, 'auth.roleTherapistOption')
+                        : translate(locale, 'auth.rolePatientOption')
+                      ).toLowerCase()
+                    : pendingUser.requestedRole === 'therapist'
+                      ? translate(locale, 'auth.roleTherapistOption')
+                      : translate(locale, 'auth.rolePatientOption'),
               })}
             </p>
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
@@ -231,8 +251,9 @@ export function LoginModal({
                       <Button
                         type="button"
                         size="sm"
-                        variant="default"
-                        aria-pressed="true"
+                        variant={accountType === 'patient' ? 'default' : 'ghost'}
+                        aria-pressed={accountType === 'patient'}
+                        onClick={() => setAccountType('patient')}
                         className="justify-center"
                       >
                         <UserCheck data-icon="inline-start" aria-hidden="true" />
@@ -241,15 +262,13 @@ export function LoginModal({
                       <Button
                         type="button"
                         size="sm"
-                        variant="ghost"
-                        disabled
-                        aria-disabled="true"
-                        className="justify-center gap-1.5 opacity-70"
+                        variant={accountType === 'therapist' ? 'default' : 'ghost'}
+                        aria-pressed={accountType === 'therapist'}
+                        onClick={() => setAccountType('therapist')}
+                        className="justify-center"
                       >
+                        <Stethoscope data-icon="inline-start" aria-hidden="true" />
                         <span>{translate(locale, 'auth.roleTherapistOption')}</span>
-                        <Badge variant="outline" className="text-[10px]">
-                          {translate(locale, 'speak.comingSoonTag')}
-                        </Badge>
                       </Button>
                     </div>
                   </div>

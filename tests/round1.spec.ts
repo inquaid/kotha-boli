@@ -222,11 +222,12 @@ test('patient registration with phone & email waits for admin approval on /admin
   await expect(dialog).toBeVisible();
   await dialog.getByRole('tab', { name: 'Create Account' }).click();
 
-  // Account type bar: Patient active, Therapist disabled with Coming Soon
+  // Account type bar: both Patient and Therapist options are selectable
   const patientOption = dialog.getByRole('button', { name: 'Patient' });
-  const therapistOption = dialog.getByRole('button', { name: /Therapist/i });
+  const therapistOption = dialog.getByRole('button', { name: 'Therapist' });
   await expect(patientOption).toHaveAttribute('aria-pressed', 'true');
-  await expect(therapistOption).toBeDisabled();
+  await expect(therapistOption).toBeEnabled();
+  await expect(therapistOption).toHaveAttribute('aria-pressed', 'false');
 
   await dialog.getByLabel('Full name').fill('Rafi Hasan');
   await dialog.getByLabel('Username').fill('rafi_test');
@@ -239,7 +240,7 @@ test('patient registration with phone & email waits for admin approval on /admin
     dialog.getByText(/Registration Submitted · Pending Admin Approval/i),
   ).toBeVisible();
 
-  // 2. Register second patient (will be rejected)
+  // 2. Register second patient (will be rejected) & a therapist (will be approved)
   await dialog.getByRole('button', { name: 'Back to Sign In' }).click();
   await dialog.getByRole('tab', { name: 'Create Account' }).click();
   await dialog.getByLabel('Full name').fill('Sadia Islam');
@@ -250,6 +251,23 @@ test('patient registration with phone & email waits for admin approval on /admin
   await dialog.getByRole('button', { name: 'Submit Registration' }).click();
   await expect(
     dialog.getByText(/Registration Submitted · Pending Admin Approval/i),
+  ).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Back to Sign In' }).click();
+  await dialog.getByRole('tab', { name: 'Create Account' }).click();
+  await dialog.getByRole('button', { name: 'Therapist' }).click();
+  await expect(dialog.getByRole('button', { name: 'Therapist' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await dialog.getByLabel('Full name').fill('Dr. Tariq Ahmed');
+  await dialog.getByLabel('Username').fill('dr_tariq');
+  await dialog.getByLabel('Phone number').fill('+8801611223344');
+  await dialog.getByLabel('Email address').fill('tariq@example.com');
+  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByRole('button', { name: 'Submit Registration' }).click();
+  await expect(
+    dialog.getByText(/Your therapist registration for Dr\. Tariq Ahmed/i),
   ).toBeVisible();
 
   // 3. Pending user cannot log in by phone or username before approval
@@ -284,7 +302,7 @@ test('patient registration with phone & email waits for admin approval on /admin
   await page.getByRole('tab', { name: /Sessions & Clinical/i }).click();
   await page.getByRole('tab', { name: /Reviews/i }).click();
 
-  // Approve rafi_test and reject sadia_reject
+  // Approve rafi_test & dr_tariq, and reject sadia_reject
   await page.getByRole('tab', { name: /Pending Approvals/i }).click();
   const pendingPanel = page.getByRole('tabpanel', {
     name: /Pending Approvals/i,
@@ -292,19 +310,25 @@ test('patient registration with phone & email waits for admin approval on /admin
   const rafiCard = pendingPanel
     .locator('[data-slot="card-content"] > div.rounded-xl')
     .filter({ hasText: 'Rafi Hasan' });
+  const tariqCard = pendingPanel
+    .locator('[data-slot="card-content"] > div.rounded-xl')
+    .filter({ hasText: 'Dr. Tariq Ahmed' });
   const sadiaCard = pendingPanel
     .locator('[data-slot="card-content"] > div.rounded-xl')
     .filter({ hasText: 'Sadia Islam' });
   await expect(rafiCard).toBeVisible();
+  await expect(tariqCard).toBeVisible();
   await expect(sadiaCard).toBeVisible();
   await rafiCard.getByRole('button', { name: 'Accept' }).click();
   await expect(pendingPanel.getByText('Rafi Hasan')).toHaveCount(0);
+  await tariqCard.getByRole('button', { name: 'Accept' }).click();
+  await expect(pendingPanel.getByText('Dr. Tariq Ahmed')).toHaveCount(0);
   await sadiaCard.getByRole('button', { name: 'Reject' }).click();
   await expect(
     pendingPanel.getByText('No pending registrations right now.'),
   ).toBeVisible();
 
-  // 5. Sign out -> Rejected user is blocked, Approved user signs in via phone & email
+  // 5. Sign out -> Rejected blocked, Patient logs in via phone, Therapist logs in via email
   await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
   await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
   await expect(dialog).toBeVisible();
@@ -319,4 +343,19 @@ test('patient registration with phone & email waits for admin approval on /admin
   await dialog.getByRole('button', { name: 'Sign In' }).last().click();
   await expect(dialog).toBeHidden();
   await expect(nav.getByRole('link', { name: 'Patient' })).toBeVisible();
+
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await nav.getByRole('button', { name: /Sign In|লগইন/i }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/Username, phone, or email/i).fill('tariq@example.com');
+  await dialog.getByLabel('Password').fill('pass1234');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog).toBeHidden();
+  await expect(nav.getByRole('link', { name: 'Therapist' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
+  await nav.getByRole('link', { name: 'Therapist' }).click();
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await expect(
+    page.getByRole('button', { name: /Adjust & Teach AI/i }).first(),
+  ).toBeVisible();
 });

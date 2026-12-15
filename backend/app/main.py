@@ -448,12 +448,12 @@ def register(
     body: RegisterRequest,
     session: Session = Depends(get_session),
 ) -> RegisterPendingResponse:
-    """Submit a new patient registration with phone & email for admin approval."""
+    """Submit a new patient or therapist registration with phone & email for admin approval."""
     clean_role = body.requested_role.strip().lower()
-    if clean_role != "patient":
+    if clean_role not in {"patient", "therapist"}:
         raise HTTPException(
             status_code=400,
-            detail="New account registrations are currently open for patients only.",
+            detail="Account type must be either 'patient' or 'therapist'.",
         )
 
     clean_username = body.username.strip().lower()
@@ -473,15 +473,15 @@ def register(
         raise HTTPException(status_code=409, detail="Phone number is already registered")
 
     user_id = f"usr-{uuid.uuid4().hex[:10]}"
-    patient_id = f"pat-{clean_username}"
+    patient_id = f"pat-{clean_username}" if clean_role == "patient" else "pat-karim"
     user = User(
         id=user_id,
         username=clean_username,
         email=clean_email,
         phone=clean_phone,
         password_hash=hash_password(body.password),
-        role="patient",
-        requested_role="patient",
+        role=clean_role,
+        requested_role=clean_role,
         approval_status="pending",
         patient_id=patient_id,
         name=body.name.strip(),
