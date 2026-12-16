@@ -128,6 +128,46 @@ class Review(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class PatientSpeechScan(SQLModel, table=True):
+    """Persisted patient speech scan summary shared across devices and Therapist Admin."""
+
+    id: str = Field(primary_key=True, max_length=80)
+    patient_user_id: str = Field(index=True, foreign_key="user.id")
+    patient_id: str = Field(index=True, max_length=64)
+    summary_json: str
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class PatientWordPlan(SQLModel, table=True):
+    """Persisted mispronounced word + adaptive therapy ladder editable by patient & therapist."""
+
+    id: str = Field(primary_key=True, max_length=80)
+    patient_user_id: str = Field(index=True, foreign_key="user.id")
+    patient_id: str = Field(index=True, max_length=64)
+    recording_id: str = Field(index=True, max_length=80)
+    spoken_word: str = Field(max_length=120)
+    expected_word: str = Field(max_length=120)
+    mastered: bool = Field(default=False)
+    therapist_adjusted: bool = Field(default=False)
+    plan_json: str
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+class TherapistRule(SQLModel, table=True):
+    """Saved therapist calibration rule that guides future AI word plans."""
+
+    id: str = Field(default_factory=lambda: f"rule-{uuid.uuid4().hex[:10]}", primary_key=True)
+    patient_id: str = Field(index=True, max_length=64)
+    therapist_user_id: str | None = Field(default=None, max_length=64)
+    error_pattern: str = Field(max_length=120)
+    spoken_override: str | None = Field(default=None, max_length=120)
+    expected_override: str = Field(max_length=120)
+    preferred_syllables_json: str
+    preferred_reps: int = Field(default=6, ge=5, le=10)
+    note: str = Field(default="", max_length=300)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
 def get_session() -> Generator[Session, None, None]:
     """Yield a scoped SQLModel session per FastAPI request."""
     with Session(engine) as session:

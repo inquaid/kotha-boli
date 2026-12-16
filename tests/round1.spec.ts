@@ -113,6 +113,9 @@ async function installProductionApiMock(page: Page) {
     created_at: string;
   }> = [];
   const passwordResets: MockReset[] = [];
+  const speechScans: Array<Record<string, unknown>> = [];
+  let wordPlans: Array<Record<string, unknown>> = [];
+  const therapistRules: Array<Record<string, unknown>> = [];
   const consumedKeys = new Set<string>();
 
   const formatUser = (u: MockUser) => ({
@@ -566,6 +569,135 @@ async function installProductionApiMock(page: Page) {
         }
       }
 
+      if (path === '/practice/state' && method === 'GET') {
+        if (!currentUser || currentUser.approval_status !== 'approved') {
+          return json(401, { detail: 'Authentication required' });
+        }
+        return json(200, {
+          recordings: speechScans.filter((r) => r.patientId === currentUser.patient_id),
+          words: wordPlans.filter((w) => w.patientId === currentUser.patient_id),
+          learned_rules: therapistRules.filter(
+            (r) => r.patientId === currentUser.patient_id,
+          ),
+        });
+      }
+
+      if (path === '/practice/scans' && method === 'POST') {
+        if (!currentUser || currentUser.approval_status !== 'approved') {
+          return json(401, { detail: 'Authentication required' });
+        }
+        const rec: Record<string, unknown> = {
+          ...(body.recording as Record<string, unknown>),
+          patientId: currentUser.patient_id,
+        };
+        speechScans.unshift(rec);
+        const newWords = ((body.new_words as Array<Record<string, unknown>>) ?? []).map(
+          (w) => ({ ...w, patientId: currentUser.patient_id }),
+        );
+        const preserved = wordPlans.filter(
+          (w) => w.patientId !== currentUser.patient_id || Boolean(w.mastered),
+        );
+        wordPlans = [...newWords, ...preserved];
+        return json(200, { status: 'saved', recording_id: String(rec.id ?? 'rec-1') });
+      }
+
+      const practiceWordMatch = path.match(/^\/practice\/words\/([^/]+)$/);
+      if (practiceWordMatch && method === 'PUT') {
+        if (!currentUser || currentUser.approval_status !== 'approved') {
+          return json(401, { detail: 'Authentication required' });
+        }
+        const [, wid] = practiceWordMatch;
+        const updatedWord = {
+          ...(body.word as Record<string, unknown>),
+          id: wid,
+          patientId: currentUser.patient_id,
+        };
+        const idx = wordPlans.findIndex((w) => w.id === wid);
+        if (idx >= 0) {
+          wordPlans[idx] = updatedWord;
+        } else {
+          wordPlans.unshift(updatedWord);
+        }
+        return json(200, { status: 'updated', word_id: wid });
+      }
+
+      if (path === '/therapist/overview' && method === 'GET') {
+        if (
+          !currentUser ||
+          (currentUser.role !== 'therapist' && currentUser.role !== 'admin') ||
+          currentUser.approval_status !== 'approved'
+        ) {
+          return json(403, { detail: 'Therapist access required' });
+        }
+        const patientUsers = users.filter(
+          (u) => u.role === 'patient' && u.approval_status === 'approved',
+        );
+        return json(200, {
+          patients: patientUsers.map((u) => ({
+            id: u.patient_id,
+            name: u.name,
+            name_bn: u.name_bn,
+            total_sessions: speechScans.filter((r) => r.patientId === u.patient_id).length,
+            total_attempts: wordPlans
+              .filter((w) => w.patientId === u.patient_id)
+              .reduce((acc, w) => acc + Number(w.repsCompleted ?? 0), 0),
+          })),
+          recordings: speechScans,
+          words: wordPlans,
+          learned_rules: therapistRules,
+        });
+      }
+
+      const therapistAdjustMatch = path.match(/^\/therapist\/words\/([^/]+)\/adjust$/);
+      if (therapistAdjustMatch && method === 'POST') {
+        if (
+          !currentUser ||
+          (currentUser.role !== 'therapist' && currentUser.role !== 'admin') ||
+          currentUser.approval_status !== 'approved'
+        ) {
+          return json(403, { detail: 'Therapist access required' });
+        }
+        const [, wid] = therapistAdjustMatch;
+        const idx = wordPlans.findIndex((w) => w.id === wid);
+        if (idx < 0) return json(404, { detail: 'Patient word plan not found' });
+        const pid = String(wordPlans[idx].patientId);
+        const updatedWord = {
+          ...(body.word as Record<string, unknown>),
+          id: wid,
+          patientId: pid,
+        };
+        wordPlans[idx] = updatedWord;
+        const newRule: Record<string, unknown> = {
+          ...(body.rule as Record<string, unknown>),
+          id: String((body.rule as Record<string, unknown>).id ?? `rule-${therapistRules.length + 1}`),
+          patientId: pid,
+        };
+        const dupIdx = therapistRules.findIndex(
+          (r) =>
+            r.patientId === newRule.patientId &&
+            r.errorPattern === newRule.errorPattern &&
+            r.expectedOverride === newRule.expectedOverride,
+        );
+        if (dupIdx >= 0) therapistRules.splice(dupIdx, 1);
+        therapistRules.unshift(newRule);
+        return json(200, { word: updatedWord, rule: newRule });
+      }
+
+      const therapistDelRuleMatch = path.match(/^\/therapist\/rules\/([^/]+)$/);
+      if (therapistDelRuleMatch && method === 'DELETE') {
+        if (
+          !currentUser ||
+          (currentUser.role !== 'therapist' && currentUser.role !== 'admin') ||
+          currentUser.approval_status !== 'approved'
+        ) {
+          return json(403, { detail: 'Therapist access required' });
+        }
+        const [, rid] = therapistDelRuleMatch;
+        const idx = therapistRules.findIndex((r) => r.id === rid);
+        if (idx >= 0) therapistRules.splice(idx, 1);
+        return json(200, { status: 'deleted', rule_id: rid });
+      }
+
       return route.abort();
     },
   );
@@ -789,7 +921,7 @@ test('real registration (patient & therapist), admin approval, mobile banking (0
   await page.getByLabel(/Your review/i).fill('Real patient session flow worked smoothly.');
   await page.getByRole('button', { name: 'Post Review' }).click();
 
-  // 7. Approved therapist signs in via email -> sees Therapist nav link
+  // 7. Approved therapist signs in via email -> sees Therapist nav link AND real patient word plans synced from backend
   await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
   await page.goto('/therapist');
   await page.locator('main [data-hydrated="true"]').waitFor();
@@ -800,6 +932,14 @@ test('real registration (patient & therapist), admin approval, mobile banking (0
   await expect(dialog).toBeHidden();
   await expect(nav.getByRole('link', { name: 'Therapist' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
+
+  await expect(page.getByText(/Active Word Plans: 2/i)).toBeVisible();
+  await expect(page.getByText(/Mastered Words: 1/i)).toBeVisible();
+  await expect(page.getByText(/Saved scans: 2/i)).toBeVisible();
+  await expect(page.getByText('Rafi Hasan').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Adjust & Teach AI' }).first().click();
+  await page.getByRole('button', { name: 'Save & Teach AI' }).click();
+  await expect(page.getByText(/Learned AI Rules: 1/i)).toBeVisible();
 
   // 8. Forgot Password -> Admin notification -> Admin sets new password -> User signs in
   await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();

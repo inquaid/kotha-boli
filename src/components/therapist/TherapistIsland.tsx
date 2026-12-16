@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   KeyRound,
   Languages,
+  RefreshCw,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -43,6 +44,11 @@ import {
   makePracticeSteps,
 } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
+import {
+  deleteTherapistRuleApi,
+  fetchTherapistOverviewApi,
+  saveTherapistAdjustmentApi,
+} from '@/lib/api-client';
 import { APP_STATE_EVENT, loadAppState, saveAppState } from '@/lib/demo-store';
 import type {
   KothaBoliAppState,
@@ -85,6 +91,37 @@ export function TherapistIsland() {
   const [patientFilter, setPatientFilter] = useState<string>('all');
   const [draft, setDraft] = useState<EditorDraft | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [savingAdjustment, setSavingAdjustment] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const isTherapist = appState.auth.user?.role === 'therapist';
+
+  const loadTherapistWorkspace = async (token: string, quiet = false) => {
+    setSyncing(true);
+    setSyncError(null);
+    try {
+      const overview = await fetchTherapistOverviewApi(token);
+      const latest = loadAppState();
+      if (latest.auth.token !== token) return;
+      const next: KothaBoliAppState = {
+        ...latest,
+        patients: overview.patients,
+        recordings: overview.recordings,
+        words: overview.words,
+        learnedRules: overview.learnedRules,
+      };
+      setAppState(next);
+      saveAppState(next);
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Could not load therapist data';
+      setSyncError(message);
+      if (!quiet) toast.error(message);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   useEffect(() => {
     setHydrated(true);
@@ -93,6 +130,12 @@ export function TherapistIsland() {
     window.addEventListener(APP_STATE_EVENT, sync);
     return () => window.removeEventListener(APP_STATE_EVENT, sync);
   }, []);
+
+  useEffect(() => {
+    const token = appState.auth.token;
+    if (!token || !isTherapist) return;
+    void loadTherapistWorkspace(token, true);
+  }, [appState.auth.token, isTherapist]);
 
   const updateState = (next: KothaBoliAppState) => {
     setAppState(next);
@@ -109,6 +152,11 @@ export function TherapistIsland() {
       ? appState.learnedRules
       : appState.learnedRules.filter((r) => r.patientId === patientFilter);
 
+  const visibleRecordingsCount =
+    patientFilter === 'all'
+      ? appState.recordings.length
+      : appState.recordings.filter((r) => r.patientId === patientFilter).length;
+
   const masteredCount = visibleWords.filter((w) => w.mastered).length;
 
   const openEditor = (word: MispronouncedWordItem) => {
@@ -124,7 +172,7 @@ export function TherapistIsland() {
     });
   };
 
-  const handleSaveAndTeach = (
+  const handleSaveAndTeach = async (
     e: React.SyntheticEvent<HTMLFormElement>,
     word: MispronouncedWordItem,
   ) => {
@@ -167,30 +215,59 @@ export function TherapistIsland() {
       createdAt: new Date().toISOString(),
     };
 
-    const remainingRules = appState.learnedRules.filter(
-      (r) =>
-        !(
-          r.patientId === word.patientId &&
-          r.errorPattern === word.errorPattern &&
-          r.expectedOverride === cleanExpected
+    const token = appState.auth.token;
+    if (!token) return;
+
+    setSavingAdjustment(true);
+    try {
+      const saved = await saveTherapistAdjustmentApi(
+        token,
+        word.id,
+        updatedWord,
+        newRule,
+      );
+      const remainingRules = appState.learnedRules.filter(
+        (r) =>
+          !(
+            r.patientId === saved.rule.patientId &&
+            r.errorPattern === saved.rule.errorPattern &&
+            r.expectedOverride === saved.rule.expectedOverride
+          ),
+      );
+      updateState({
+        ...appState,
+        words: appState.words.map((w) =>
+          w.id === word.id ? saved.word : w,
         ),
-    );
-
-    updateState({
-      ...appState,
-      words: appState.words.map((w) => (w.id === word.id ? updatedWord : w)),
-      learnedRules: [newRule, ...remainingRules],
-    });
-
-    setDraft(null);
-    toast.success(translate(locale, 'therapist.savedToast'));
+        learnedRules: [saved.rule, ...remainingRules],
+      });
+      setDraft(null);
+      toast.success(translate(locale, 'therapist.savedToast'));
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'Could not save therapist adjustment',
+      );
+    } finally {
+      setSavingAdjustment(false);
+    }
   };
 
-  const handleDeleteRule = (ruleId: string) => {
-    updateState({
-      ...appState,
-      learnedRules: appState.learnedRules.filter((r) => r.id !== ruleId),
-    });
+  const handleDeleteRule = async (ruleId: string) => {
+    const token = appState.auth.token;
+    if (!token) return;
+    try {
+      await deleteTherapistRuleApi(token, ruleId);
+      updateState({
+        ...appState,
+        learnedRules: appState.learnedRules.filter((r) => r.id !== ruleId),
+      });
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Could not delete rule',
+      );
+    }
   };
 
   const getPatientName = (patientId: string) => {
@@ -198,8 +275,6 @@ export function TherapistIsland() {
     if (!found) return patientId;
     return locale === 'bn' ? found.nameBn : found.name;
   };
-
-  const isTherapist = appState.auth.user?.role === 'therapist';
 
   if (!hydrated || !isTherapist) {
     return (
@@ -286,23 +361,43 @@ export function TherapistIsland() {
             </Select>
           </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              const nextLocale: Locale = locale === 'bn' ? 'en' : 'bn';
-              setLocale(nextLocale);
-              if (typeof window !== 'undefined') {
-                window.dispatchEvent(
-                  new CustomEvent(LOCALE_CHANGE_EVENT, { detail: nextLocale }),
-                );
-              }
-            }}
-          >
-            <Languages data-icon="inline-start" aria-hidden="true" />
-            <span>{translate(locale, 'lang.toggle')}</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={syncing}
+              onClick={() => {
+                if (appState.auth.token) {
+                  void loadTherapistWorkspace(appState.auth.token, false);
+                }
+              }}
+            >
+              <RefreshCw
+                data-icon="inline-start"
+                aria-hidden="true"
+                className={syncing ? 'animate-spin' : undefined}
+              />
+              <span>{translate(locale, 'therapist.refreshBtn')}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const nextLocale: Locale = locale === 'bn' ? 'en' : 'bn';
+                setLocale(nextLocale);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(
+                    new CustomEvent(LOCALE_CHANGE_EVENT, { detail: nextLocale }),
+                  );
+                }
+              }}
+            >
+              <Languages data-icon="inline-start" aria-hidden="true" />
+              <span>{translate(locale, 'lang.toggle')}</span>
+            </Button>
+          </div>
         </div>
 
         <div className="flex flex-col gap-1">
@@ -324,7 +419,17 @@ export function TherapistIsland() {
           <span className="rounded-lg border border-border bg-primary/10 px-3 py-1.5 font-medium text-primary tabular-nums">
             {translate(locale, 'therapist.statLearned')}: {visibleRules.length}
           </span>
+          <span className="rounded-lg border border-border bg-muted/30 px-3 py-1.5 font-medium text-foreground tabular-nums">
+            {translate(locale, 'therapist.scansInfo', {
+              count: visibleRecordingsCount,
+            })}
+          </span>
         </div>
+        {syncError ? (
+          <p className="text-xs font-medium text-destructive" role="alert">
+            {syncError}
+          </p>
+        ) : null}
       </div>
 
       <Card>
@@ -332,6 +437,11 @@ export function TherapistIsland() {
           <CardTitle>{translate(locale, 'therapist.wordPlansTitle')}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
+          {visibleWords.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-muted/20 p-5 text-sm text-muted-foreground">
+              {translate(locale, 'therapist.wordPlansEmpty')}
+            </div>
+          ) : null}
           {visibleWords.map((word) => {
             const isEditing = draft?.wordId === word.id;
             return (
@@ -485,7 +595,7 @@ export function TherapistIsland() {
                     </Field>
 
                     <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-                      <Button type="submit" size="sm">
+                      <Button type="submit" size="sm" disabled={savingAdjustment}>
                         <Brain data-icon="inline-start" aria-hidden="true" />
                         <span>{translate(locale, 'therapist.saveTeachBtn')}</span>
                       </Button>

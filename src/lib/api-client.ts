@@ -8,15 +8,19 @@ import type {
   AdminUserRecord,
   ApprovalStatus,
   DiagnosisEntitlement,
+  MispronouncedWordItem,
   MobileBankingMethod,
   PasswordResetItem,
   PasswordResetStatus,
+  PatientProfile,
   PaymentPackageType,
   PaymentRequestItem,
   RegisterPendingResult,
   ReviewItem,
   ReviewRole,
+  SpeechRecordingSummary,
   SubscriptionState,
+  TherapistAdjustmentRule,
   UserAccount,
   UserRole,
 } from '@/types/kotha-boli';
@@ -777,4 +781,156 @@ export async function adminSetUserPasswordApi(
     diagnosis: mapDiagnosis(raw.diagnosis),
     subscription: mapSubscription(raw.subscription),
   };
+}
+
+export interface PracticeWorkspaceSyncData {
+  recordings: SpeechRecordingSummary[];
+  words: MispronouncedWordItem[];
+  learnedRules: TherapistAdjustmentRule[];
+}
+
+export interface TherapistOverviewData {
+  patients: PatientProfile[];
+  recordings: SpeechRecordingSummary[];
+  words: MispronouncedWordItem[];
+  learnedRules: TherapistAdjustmentRule[];
+}
+
+export async function fetchPracticeWorkspaceApi(
+  token: string,
+): Promise<PracticeWorkspaceSyncData> {
+  const res = await fetchWithTimeout(`${ASR_API_BASE}/practice/state`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const raw = await parseApiResponse<{
+    recordings: SpeechRecordingSummary[];
+    words: MispronouncedWordItem[];
+    learned_rules: TherapistAdjustmentRule[];
+  }>(res, 'Could not load patient practice workspace');
+  return {
+    recordings: Array.isArray(raw.recordings) ? raw.recordings : [],
+    words: Array.isArray(raw.words) ? raw.words : [],
+    learnedRules: Array.isArray(raw.learned_rules) ? raw.learned_rules : [],
+  };
+}
+
+export async function savePracticeScanApi(
+  token: string,
+  recording: SpeechRecordingSummary,
+  newWords: MispronouncedWordItem[],
+): Promise<void> {
+  const res = await fetchWithTimeout(`${ASR_API_BASE}/practice/scans`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      recording,
+      new_words: newWords,
+    }),
+  });
+  await parseApiResponse<{ status: string }>(
+    res,
+    'Could not save speech scan',
+  );
+}
+
+export async function updateWordProgressApi(
+  token: string,
+  word: MispronouncedWordItem,
+): Promise<void> {
+  const res = await fetchWithTimeout(
+    `${ASR_API_BASE}/practice/words/${encodeURIComponent(word.id)}`,
+    {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ word }),
+    },
+  );
+  await parseApiResponse<{ status: string }>(
+    res,
+    'Could not save word session progress',
+  );
+}
+
+export async function fetchTherapistOverviewApi(
+  token: string,
+): Promise<TherapistOverviewData> {
+  const res = await fetchWithTimeout(`${ASR_API_BASE}/therapist/overview`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const raw = await parseApiResponse<{
+    patients: Array<{
+      id: string;
+      name: string;
+      name_bn: string;
+      total_sessions: number;
+      total_attempts: number;
+    }>;
+    recordings: SpeechRecordingSummary[];
+    words: MispronouncedWordItem[];
+    learned_rules: TherapistAdjustmentRule[];
+  }>(res, 'Could not load therapist workspace');
+
+  return {
+    patients: (raw.patients ?? []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      nameBn: p.name_bn,
+      totalSessions: p.total_sessions,
+      totalAttempts: p.total_attempts,
+    })),
+    recordings: Array.isArray(raw.recordings) ? raw.recordings : [],
+    words: Array.isArray(raw.words) ? raw.words : [],
+    learnedRules: Array.isArray(raw.learned_rules) ? raw.learned_rules : [],
+  };
+}
+
+export async function saveTherapistAdjustmentApi(
+  token: string,
+  wordId: string,
+  word: MispronouncedWordItem,
+  rule: TherapistAdjustmentRule,
+): Promise<{
+  word: MispronouncedWordItem;
+  rule: TherapistAdjustmentRule;
+}> {
+  const res = await fetchWithTimeout(
+    `${ASR_API_BASE}/therapist/words/${encodeURIComponent(wordId)}/adjust`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ word, rule }),
+    },
+  );
+  return parseApiResponse<{
+    word: MispronouncedWordItem;
+    rule: TherapistAdjustmentRule;
+  }>(res, 'Could not save therapist adjustment');
+}
+
+export async function deleteTherapistRuleApi(
+  token: string,
+  ruleId: string,
+): Promise<void> {
+  const res = await fetchWithTimeout(
+    `${ASR_API_BASE}/therapist/rules/${encodeURIComponent(ruleId)}`,
+    {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  await parseApiResponse<{ status: string }>(
+    res,
+    'Could not delete learned rule',
+  );
 }

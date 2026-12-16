@@ -13,6 +13,14 @@ BEGIN;
 DELETE FROM sessionconsumption
  WHERE user_id IN (SELECT id FROM "user" WHERE username <> 'admin');
 
+DELETE FROM patientwordplan
+ WHERE patient_user_id IN (SELECT id FROM "user" WHERE username <> 'admin');
+
+DELETE FROM patientspeechscan
+ WHERE patient_user_id IN (SELECT id FROM "user" WHERE username <> 'admin');
+
+DELETE FROM therapistrule;
+
 DELETE FROM passwordresetrequest
  WHERE user_id IN (SELECT id FROM "user" WHERE username <> 'admin');
 

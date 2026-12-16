@@ -44,6 +44,9 @@ import {
   ASR_API_BASE,
   consumeTherapySessionApi,
   fetchCurrentSession,
+  fetchPracticeWorkspaceApi,
+  savePracticeScanApi,
+  updateWordProgressApi,
 } from '@/lib/api-client';
 import {
   APP_STATE_EVENT,
@@ -244,6 +247,46 @@ export function PracticeIsland() {
   );
 
   const isPatient = appState.auth.user?.role === 'patient';
+
+  useEffect(() => {
+    const token = appState.auth.token;
+    if (!token || !isPatient) return;
+    let active = true;
+    void fetchPracticeWorkspaceApi(token)
+      .then((synced) => {
+        if (!active) return;
+        const latest = loadAppState();
+        if (latest.auth.token !== token) return;
+        const nextPatients = latest.patients.map((p) =>
+          p.id === latest.activePatientId
+            ? {
+                ...p,
+                totalSessions: Math.max(p.totalSessions, synced.recordings.length),
+                totalAttempts: Math.max(
+                  p.totalAttempts,
+                  synced.words.reduce((acc, w) => acc + w.repsCompleted, 0),
+                ),
+              }
+            : p,
+        );
+        const next: KothaBoliAppState = {
+          ...latest,
+          patients: nextPatients,
+          recordings: synced.recordings,
+          words: synced.words,
+          learnedRules: synced.learnedRules,
+        };
+        setAppState(next);
+        saveAppState(next);
+        setSelectedWordId((prev) => prev ?? synced.words[0]?.id);
+      })
+      .catch(() => {
+        // Keep cached local workspace if network sync temporarily fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [appState.auth.token, isPatient]);
   const isSubActive =
     appState.subscription.status === 'active' &&
     appState.subscription.sessionsRemaining > 0;
@@ -310,6 +353,12 @@ export function PracticeIsland() {
     };
     updateState(nextState);
     setSelectedWordId(newWords[0]?.id);
+
+    if (appState.auth.token) {
+      void savePracticeScanApi(appState.auth.token, recording, newWords).catch(
+        () => undefined,
+      );
+    }
 
     toast.success(
       recording.wrongCount > 0
@@ -385,6 +434,11 @@ export function PracticeIsland() {
       ),
     };
     updateState(nextState);
+    if (appState.auth.token) {
+      void updateWordProgressApi(appState.auth.token, updatedWord).catch(
+        () => undefined,
+      );
+    }
     void consumeWordSessionIfNeeded(updatedWord.id, nextState);
   };
 

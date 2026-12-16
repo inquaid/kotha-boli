@@ -3,6 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+import json
 import os
 from pathlib import Path
 from typing import Annotated
@@ -37,9 +38,12 @@ from app.db import (
     SUBSCRIPTION_SESSIONS_LIMIT,
     Entitlement,
     PasswordResetRequest,
+    PatientSpeechScan,
+    PatientWordPlan,
     PaymentRequest,
     Review,
     SessionConsumption,
+    TherapistRule,
     User,
     get_session,
     init_db,
@@ -555,6 +559,21 @@ def require_admin_claims(
     if user is None or user.role != "admin" or user.approval_status != "approved":
         raise HTTPException(status_code=403, detail="Admin access required")
     return claims
+
+
+def require_therapist_or_admin_claims(
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> User:
+    """Ensure the bearer token belongs to an approved therapist or admin."""
+    user = session.get(User, str(claims.get("sub", "")))
+    if (
+        user is None
+        or user.role not in ("therapist", "admin")
+        or user.approval_status != "approved"
+    ):
+        raise HTTPException(status_code=403, detail="Therapist access required")
+    return user
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -1384,3 +1403,329 @@ async def tts_audio(
         media_type="audio/mpeg",
         headers={"Cache-Control": "public, max-age=86400"},
     )
+
+
+class PracticeScanPersistRequest(BaseModel):
+    recording: dict
+    new_words: list[dict] = []
+
+
+class WordPlanUpdateRequest(BaseModel):
+    word: dict
+
+
+class TherapistAdjustmentSaveRequest(BaseModel):
+    word: dict
+    rule: dict
+
+
+class TherapistPatientPayload(BaseModel):
+    id: str
+    name: str
+    name_bn: str
+    total_sessions: int
+    total_attempts: int
+
+
+class PracticeWorkspaceResponse(BaseModel):
+    recordings: list[dict]
+    words: list[dict]
+    learned_rules: list[dict]
+
+
+class TherapistOverviewResponse(BaseModel):
+    patients: list[TherapistPatientPayload]
+    recordings: list[dict]
+    words: list[dict]
+    learned_rules: list[dict]
+
+
+def _serialize_therapist_rule(rule: TherapistRule) -> dict:
+    try:
+        syllables = json.loads(rule.preferred_syllables_json)
+        if not isinstance(syllables, list):
+            syllables = []
+    except ValueError:
+        syllables = []
+    return {
+        "id": rule.id,
+        "patientId": rule.patient_id,
+        "errorPattern": rule.error_pattern,
+        "spokenOverride": rule.spoken_override,
+        "expectedOverride": rule.expected_override,
+        "preferredSyllables": syllables,
+        "preferredReps": rule.preferred_reps,
+        "note": rule.note,
+        "createdAt": _as_utc(rule.created_at).isoformat(),
+    }
+
+
+def _safe_json_dict(raw: str) -> dict | None:
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else None
+    except ValueError:
+        return None
+
+
+@app.get("/practice/state", response_model=PracticeWorkspaceResponse)
+def get_practice_state(
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> PracticeWorkspaceResponse:
+    """Return the authenticated patient's saved speech scans, word plans, and learned AI rules."""
+    user, _ = _get_active_user_and_entitlement(str(claims["sub"]), session)
+
+    scans = session.exec(
+        select(PatientSpeechScan)
+        .where(PatientSpeechScan.patient_user_id == user.id)
+        .order_by(PatientSpeechScan.created_at.desc())
+        .limit(30)
+    ).all()
+    word_rows = session.exec(
+        select(PatientWordPlan)
+        .where(PatientWordPlan.patient_user_id == user.id)
+        .order_by(PatientWordPlan.updated_at.desc())
+    ).all()
+    rules = session.exec(
+        select(TherapistRule)
+        .where(TherapistRule.patient_id == user.patient_id)
+        .order_by(TherapistRule.created_at.desc())
+    ).all()
+
+    return PracticeWorkspaceResponse(
+        recordings=[d for row in scans if (d := _safe_json_dict(row.summary_json)) is not None],
+        words=[d for row in word_rows if (d := _safe_json_dict(row.plan_json)) is not None],
+        learned_rules=[_serialize_therapist_rule(r) for r in rules],
+    )
+
+
+@app.post("/practice/scans", response_model=dict)
+def save_practice_scan(
+    body: PracticeScanPersistRequest,
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Persist a speech scan and its generated mispronounced word plans to PostgreSQL."""
+    user, _ = _get_active_user_and_entitlement(str(claims["sub"]), session)
+    rec_id = str(body.recording.get("id") or f"rec-{uuid.uuid4().hex[:10]}")
+    recording_payload = {**body.recording, "id": rec_id, "patientId": user.patient_id}
+
+    existing_scan = session.get(PatientSpeechScan, rec_id)
+    if existing_scan is None:
+        session.add(
+            PatientSpeechScan(
+                id=rec_id,
+                patient_user_id=user.id,
+                patient_id=user.patient_id,
+                summary_json=json.dumps(recording_payload, ensure_ascii=False),
+            )
+        )
+    else:
+        existing_scan.summary_json = json.dumps(recording_payload, ensure_ascii=False)
+        session.add(existing_scan)
+
+    # Replace previous unmastered queue items for this patient while preserving mastered words.
+    old_unmastered = session.exec(
+        select(PatientWordPlan).where(
+            PatientWordPlan.patient_user_id == user.id,
+            PatientWordPlan.mastered == False,  # noqa: E712
+        )
+    ).all()
+    for row in old_unmastered:
+        session.delete(row)
+
+    for word in body.new_words:
+        word_id = str(word.get("id") or f"w-{uuid.uuid4().hex[:10]}")
+        word_payload = {
+            **word,
+            "id": word_id,
+            "patientId": user.patient_id,
+            "recordingId": str(word.get("recordingId") or rec_id),
+        }
+        plan_row = PatientWordPlan(
+            id=word_id,
+            patient_user_id=user.id,
+            patient_id=user.patient_id,
+            recording_id=str(word_payload["recordingId"]),
+            spoken_word=str(word_payload.get("spokenWord") or "")[:120],
+            expected_word=str(word_payload.get("expectedWord") or "")[:120],
+            mastered=bool(word_payload.get("mastered", False)),
+            therapist_adjusted=bool(word_payload.get("therapistAdjusted", False)),
+            plan_json=json.dumps(word_payload, ensure_ascii=False),
+        )
+        session.add(plan_row)
+
+    session.commit()
+    return {"status": "saved", "recording_id": rec_id}
+
+
+@app.put("/practice/words/{word_id}", response_model=dict)
+def update_practice_word_progress(
+    word_id: str,
+    body: WordPlanUpdateRequest,
+    claims: dict = Depends(get_required_token_payload),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Persist patient attempt/recalibration progress on a single word plan."""
+    user, _ = _get_active_user_and_entitlement(str(claims["sub"]), session)
+    word_payload = {**body.word, "id": word_id, "patientId": user.patient_id}
+    row = session.get(PatientWordPlan, word_id)
+    if row is not None and row.patient_user_id != user.id:
+        raise HTTPException(status_code=403, detail="Cannot update another patient's word plan")
+    if row is None:
+        row = PatientWordPlan(
+            id=word_id,
+            patient_user_id=user.id,
+            patient_id=user.patient_id,
+            recording_id=str(word_payload.get("recordingId") or "rec-manual"),
+            spoken_word=str(word_payload.get("spokenWord") or "")[:120],
+            expected_word=str(word_payload.get("expectedWord") or "")[:120],
+            mastered=bool(word_payload.get("mastered", False)),
+            therapist_adjusted=bool(word_payload.get("therapistAdjusted", False)),
+            plan_json=json.dumps(word_payload, ensure_ascii=False),
+            updated_at=utc_now(),
+        )
+    else:
+        row.mastered = bool(word_payload.get("mastered", False))
+        row.therapist_adjusted = bool(word_payload.get("therapistAdjusted", row.therapist_adjusted))
+        row.plan_json = json.dumps(word_payload, ensure_ascii=False)
+        row.updated_at = utc_now()
+    session.add(row)
+    session.commit()
+    return {"status": "updated", "word_id": word_id}
+
+
+@app.get("/therapist/overview", response_model=TherapistOverviewResponse)
+def get_therapist_overview(
+    _actor: User = Depends(require_therapist_or_admin_claims),
+    session: Session = Depends(get_session),
+) -> TherapistOverviewResponse:
+    """Return all approved patients, their speech scans, active/mastered word plans, and learned AI rules."""
+    patient_users = session.exec(
+        select(User)
+        .where(User.role == "patient", User.approval_status == "approved")
+        .order_by(User.created_at.desc())
+    ).all()
+    scans = session.exec(
+        select(PatientSpeechScan).order_by(PatientSpeechScan.created_at.desc()).limit(100)
+    ).all()
+    word_rows = session.exec(
+        select(PatientWordPlan).order_by(PatientWordPlan.updated_at.desc())
+    ).all()
+    rules = session.exec(
+        select(TherapistRule).order_by(TherapistRule.created_at.desc())
+    ).all()
+
+    parsed_recordings = [
+        d for row in scans if (d := _safe_json_dict(row.summary_json)) is not None
+    ]
+    parsed_words = [
+        d for row in word_rows if (d := _safe_json_dict(row.plan_json)) is not None
+    ]
+
+    scan_counts: dict[str, int] = {}
+    for row in scans:
+        scan_counts[row.patient_id] = scan_counts.get(row.patient_id, 0) + 1
+
+    attempt_counts: dict[str, int] = {}
+    for w in parsed_words:
+        pid = str(w.get("patientId") or "")
+        reps = int(w.get("repsCompleted") or 0)
+        if pid:
+            attempt_counts[pid] = attempt_counts.get(pid, 0) + reps
+
+    patients_payload = [
+        TherapistPatientPayload(
+            id=u.patient_id,
+            name=u.name,
+            name_bn=u.name_bn,
+            total_sessions=scan_counts.get(u.patient_id, 0),
+            total_attempts=attempt_counts.get(u.patient_id, 0),
+        )
+        for u in patient_users
+    ]
+
+    return TherapistOverviewResponse(
+        patients=patients_payload,
+        recordings=parsed_recordings,
+        words=parsed_words,
+        learned_rules=[_serialize_therapist_rule(r) for r in rules],
+    )
+
+
+@app.post("/therapist/words/{word_id}/adjust", response_model=dict)
+def save_therapist_adjustment(
+    word_id: str,
+    body: TherapistAdjustmentSaveRequest,
+    actor: User = Depends(require_therapist_or_admin_claims),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Update a patient word plan and persist the learned AI calibration rule."""
+    row = session.get(PatientWordPlan, word_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Patient word plan not found")
+
+    word_payload = {**body.word, "id": word_id, "patientId": row.patient_id}
+    row.expected_word = str(word_payload.get("expectedWord") or row.expected_word)[:120]
+    row.mastered = bool(word_payload.get("mastered", False))
+    row.therapist_adjusted = True
+    row.plan_json = json.dumps(word_payload, ensure_ascii=False)
+    row.updated_at = utc_now()
+    session.add(row)
+
+    error_pattern = str(body.rule.get("errorPattern") or "").strip()[:120]
+    expected_override = str(body.rule.get("expectedOverride") or row.expected_word).strip()[:120]
+    spoken_override = body.rule.get("spokenOverride")
+    preferred_syllables = body.rule.get("preferredSyllables")
+    if not isinstance(preferred_syllables, list) or not preferred_syllables:
+        preferred_syllables = [row.expected_word]
+    preferred_reps = int(body.rule.get("preferredReps") or len(preferred_syllables))
+    preferred_reps = max(5, min(10, preferred_reps))
+    note = str(body.rule.get("note") or "Therapist syllable sequence adjustment").strip()[:300]
+
+    existing_rules = session.exec(
+        select(TherapistRule).where(
+            TherapistRule.patient_id == row.patient_id,
+            TherapistRule.error_pattern == error_pattern,
+            TherapistRule.expected_override == expected_override,
+        )
+    ).all()
+    for dup in existing_rules:
+        session.delete(dup)
+
+    rule_id = str(body.rule.get("id") or f"rule-{uuid.uuid4().hex[:10]}")
+    new_rule = TherapistRule(
+        id=rule_id,
+        patient_id=row.patient_id,
+        therapist_user_id=actor.id,
+        error_pattern=error_pattern,
+        spoken_override=str(spoken_override)[:120] if spoken_override else None,
+        expected_override=expected_override,
+        preferred_syllables_json=json.dumps(preferred_syllables, ensure_ascii=False),
+        preferred_reps=preferred_reps,
+        note=note,
+    )
+    session.add(new_rule)
+    session.commit()
+    session.refresh(new_rule)
+
+    return {
+        "word": word_payload,
+        "rule": _serialize_therapist_rule(new_rule),
+    }
+
+
+@app.delete("/therapist/rules/{rule_id}", response_model=dict)
+def delete_therapist_rule(
+    rule_id: str,
+    _actor: User = Depends(require_therapist_or_admin_claims),
+    session: Session = Depends(get_session),
+) -> dict:
+    """Remove a saved therapist calibration rule."""
+    rule = session.get(TherapistRule, rule_id)
+    if rule is None:
+        raise HTTPException(status_code=404, detail="Learned AI rule not found")
+    session.delete(rule)
+    session.commit()
+    return {"status": "deleted", "rule_id": rule_id}
