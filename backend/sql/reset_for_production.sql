@@ -13,6 +13,9 @@ BEGIN;
 DELETE FROM sessionconsumption
  WHERE user_id IN (SELECT id FROM "user" WHERE username <> 'admin');
 
+DELETE FROM passwordresetrequest
+ WHERE user_id IN (SELECT id FROM "user" WHERE username <> 'admin');
+
 DELETE FROM paymentrequest
  WHERE user_id IN (SELECT id FROM "user" WHERE username <> 'admin');
 

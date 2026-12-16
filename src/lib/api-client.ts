@@ -9,6 +9,8 @@ import type {
   ApprovalStatus,
   DiagnosisEntitlement,
   MobileBankingMethod,
+  PasswordResetItem,
+  PasswordResetStatus,
   PaymentPackageType,
   PaymentRequestItem,
   RegisterPendingResult,
@@ -118,6 +120,22 @@ interface RawReviewPayload {
   created_at: string;
 }
 
+interface RawPasswordResetPayload {
+  id: string;
+  user_id: string;
+  username: string;
+  user_name: string;
+  role: UserRole;
+  phone?: string | null;
+  email?: string | null;
+  identifier_submitted: string;
+  user_note?: string | null;
+  status: PasswordResetStatus;
+  admin_note?: string | null;
+  created_at: string;
+  resolved_at?: string | null;
+}
+
 interface RawAdminOverviewPayload {
   summary: {
     total_users: number;
@@ -125,6 +143,7 @@ interface RawAdminOverviewPayload {
     approved_count: number;
     rejected_count: number;
     pending_payments_count?: number;
+    pending_resets_count?: number;
     diagnosis_paid_count: number;
     diagnosis_revenue_bdt: number;
     active_subscriptions_count: number;
@@ -138,6 +157,7 @@ interface RawAdminOverviewPayload {
     subscription: RawSubscriptionPayload;
   }>;
   payment_requests?: RawPaymentPayload[];
+  password_resets?: RawPasswordResetPayload[];
   session_logs: Array<{
     id: string;
     user_id: string;
@@ -225,6 +245,24 @@ function mapAuth(raw: RawAuthPayload): AuthApiResponse {
   };
 }
 
+function mapPasswordReset(raw: RawPasswordResetPayload): PasswordResetItem {
+  return {
+    id: raw.id,
+    userId: raw.user_id,
+    username: raw.username,
+    userName: raw.user_name,
+    role: raw.role,
+    phone: raw.phone ?? null,
+    email: raw.email ?? null,
+    identifierSubmitted: raw.identifier_submitted,
+    userNote: raw.user_note ?? null,
+    status: raw.status,
+    adminNote: raw.admin_note ?? null,
+    createdAt: raw.created_at,
+    resolvedAt: raw.resolved_at ?? null,
+  };
+}
+
 function mapReview(raw: RawReviewPayload): ReviewItem {
   return {
     id: raw.id,
@@ -256,13 +294,43 @@ async function fetchWithTimeout(
   }
 }
 
+export function extractApiErrorDetail(
+  payload: unknown,
+  fallbackError: string,
+): string {
+  if (!payload || typeof payload !== 'object') return fallbackError;
+  const detail = (payload as { detail?: unknown }).detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail) && detail.length > 0) {
+    const messages = detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const msg = (item as { msg?: unknown }).msg;
+          const loc = (item as { loc?: unknown }).loc;
+          const field =
+            Array.isArray(loc) && loc.length > 0
+              ? String(loc[loc.length - 1])
+              : '';
+          if (typeof msg === 'string' && msg.trim()) {
+            return field && field !== 'body' ? `${field}: ${msg}` : msg;
+          }
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (messages.length > 0) return messages.join(' · ');
+  }
+  return fallbackError;
+}
+
 async function parseApiResponse<T>(
   res: Response,
   fallbackError: string,
 ): Promise<T> {
   if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { detail?: string };
-    throw new Error(err.detail || fallbackError);
+    const err = await res.json().catch(() => null);
+    throw new Error(extractApiErrorDetail(err, fallbackError));
   }
   return (await res.json()) as T;
 }
@@ -481,6 +549,7 @@ export async function fetchAdminOverviewApi(
       approvedCount: raw.summary.approved_count,
       rejectedCount: raw.summary.rejected_count,
       pendingPaymentsCount: raw.summary.pending_payments_count ?? 0,
+      pendingResetsCount: raw.summary.pending_resets_count ?? 0,
       diagnosisPaidCount: raw.summary.diagnosis_paid_count,
       diagnosisRevenueBdt: raw.summary.diagnosis_revenue_bdt,
       activeSubscriptionsCount: raw.summary.active_subscriptions_count,
@@ -494,6 +563,7 @@ export async function fetchAdminOverviewApi(
       subscription: mapSubscription(u.subscription),
     })),
     paymentRequests: (raw.payment_requests ?? []).map(mapPayment),
+    passwordResets: (raw.password_resets ?? []).map(mapPasswordReset),
     sessionLogs: raw.session_logs.map((l) => ({
       id: l.id,
       userId: l.user_id,
@@ -607,4 +677,104 @@ export async function rejectPaymentApi(
   note?: string,
 ): Promise<PaymentRequestItem> {
   return decidePaymentApi(token, paymentId, 'reject', note);
+}
+
+export async function requestPasswordResetApi(payload: {
+  identifier: string;
+  note?: string;
+}): Promise<{ status: string; message: string }> {
+  const res = await fetchWithTimeout(`${ASR_API_BASE}/auth/forgot-password`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      identifier: payload.identifier.trim(),
+      note: payload.note?.trim() || null,
+    }),
+  });
+  return parseApiResponse<{ status: string; message: string }>(
+    res,
+    'Could not send password reset notification',
+  );
+}
+
+export async function resolvePasswordResetApi(
+  token: string,
+  resetId: string,
+  payload: { newPassword: string; note?: string },
+): Promise<PasswordResetItem> {
+  const res = await fetchWithTimeout(
+    `${ASR_API_BASE}/admin/password-resets/${encodeURIComponent(resetId)}/resolve`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        new_password: payload.newPassword.trim(),
+        note: payload.note?.trim() || null,
+      }),
+    },
+  );
+  return mapPasswordReset(
+    await parseApiResponse<RawPasswordResetPayload>(
+      res,
+      'Could not set new password',
+    ),
+  );
+}
+
+export async function dismissPasswordResetApi(
+  token: string,
+  resetId: string,
+  note?: string,
+): Promise<PasswordResetItem> {
+  const res = await fetchWithTimeout(
+    `${ASR_API_BASE}/admin/password-resets/${encodeURIComponent(resetId)}/dismiss`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ note: note?.trim() || null }),
+    },
+  );
+  return mapPasswordReset(
+    await parseApiResponse<RawPasswordResetPayload>(
+      res,
+      'Could not dismiss password reset request',
+    ),
+  );
+}
+
+export async function adminSetUserPasswordApi(
+  token: string,
+  userId: string,
+  payload: { newPassword: string; note?: string },
+): Promise<AdminUserRecord> {
+  const res = await fetchWithTimeout(
+    `${ASR_API_BASE}/admin/users/${encodeURIComponent(userId)}/set-password`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        new_password: payload.newPassword.trim(),
+        note: payload.note?.trim() || null,
+      }),
+    },
+  );
+  const raw = await parseApiResponse<{
+    user: RawUserPayload;
+    diagnosis: RawDiagnosisPayload;
+    subscription: RawSubscriptionPayload;
+  }>(res, 'Could not update user password');
+  return {
+    user: mapUser(raw.user),
+    diagnosis: mapDiagnosis(raw.diagnosis),
+    subscription: mapSubscription(raw.subscription),
+  };
 }

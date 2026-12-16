@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  CheckCircle2,
   Clock,
   KeyRound,
   Loader2,
@@ -23,7 +24,11 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { translate } from '@/i18n';
-import { loginWithPassword, registerWithPassword } from '@/lib/api-client';
+import {
+  loginWithPassword,
+  registerWithPassword,
+  requestPasswordResetApi,
+} from '@/lib/api-client';
 import {
   applyAuthenticatedSession,
   loadAppState,
@@ -59,11 +64,19 @@ export function LoginModal({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pendingUser, setPendingUser] = useState<UserAccount | null>(null);
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotSent, setForgotSent] = useState(false);
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [forgotNote, setForgotNote] = useState('');
 
   useEffect(() => {
     if (open) {
       setErrorMsg(null);
       setPendingUser(null);
+      setForgotMode(false);
+      setForgotSent(false);
+      setForgotIdentifier('');
+      setForgotNote('');
       setIdentifier('');
       setPassword('');
       setName('');
@@ -73,6 +86,31 @@ export function LoginModal({
       setAccountType(defaultRoleHint === 'therapist' ? 'therapist' : 'patient');
     }
   }, [open, defaultRoleHint]);
+
+  const handleForgotSubmit = async (
+    e: React.SyntheticEvent<HTMLFormElement>,
+  ) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSubmitting(true);
+    try {
+      await requestPasswordResetApi({
+        identifier: forgotIdentifier,
+        note: forgotNote,
+      });
+      setForgotSent(true);
+      setForgotIdentifier('');
+      setForgotNote('');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not send password reset request. Please retry.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleSubmit = async (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -187,6 +225,118 @@ export function LoginModal({
               </Button>
             </div>
           </div>
+        ) : forgotMode ? (
+          forgotSent ? (
+            <div
+              role="status"
+              className="flex flex-col gap-4 rounded-xl border border-positive/35 bg-positive-surface/40 p-5"
+            >
+              <div className="flex items-center gap-2 text-positive-foreground">
+                <CheckCircle2 className="size-5 shrink-0" aria-hidden="true" />
+                <h3 className="font-display text-base font-bold text-foreground">
+                  {translate(locale, 'auth.forgotSentTitle')}
+                </h3>
+              </div>
+              <p className="text-sm leading-relaxed text-foreground">
+                {translate(locale, 'auth.forgotSentDesc')}
+              </p>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setForgotMode(false);
+                    setForgotSent(false);
+                    setErrorMsg(null);
+                  }}
+                >
+                  {translate(locale, 'auth.backToLoginBtn')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onOpenChange(false)}
+                >
+                  {translate(locale, 'therapist.cancelBtn')}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <form
+              onSubmit={handleForgotSubmit}
+              autoComplete="off"
+              className="flex flex-col gap-4"
+            >
+              <div className="flex flex-col gap-1 rounded-xl border border-border bg-muted/25 p-3.5">
+                <h3 className="font-display text-base font-bold text-foreground">
+                  {translate(locale, 'auth.forgotTitle')}
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {translate(locale, 'auth.forgotDesc')}
+                </p>
+              </div>
+
+              <FieldGroup className="gap-3.5">
+                <Field>
+                  <FieldLabel htmlFor="forgot-identifier">
+                    {translate(locale, 'auth.identifierLabel')}
+                  </FieldLabel>
+                  <Input
+                    id="forgot-identifier"
+                    name="forgot_identifier"
+                    autoComplete="off"
+                    required
+                    value={forgotIdentifier}
+                    onChange={(e) => setForgotIdentifier(e.target.value)}
+                    placeholder={translate(locale, 'auth.identifierPlaceholder')}
+                  />
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="forgot-note">
+                    {translate(locale, 'auth.forgotNoteLabel')}
+                  </FieldLabel>
+                  <Input
+                    id="forgot-note"
+                    name="forgot_note"
+                    autoComplete="off"
+                    value={forgotNote}
+                    onChange={(e) => setForgotNote(e.target.value)}
+                    placeholder={translate(locale, 'auth.forgotNotePlaceholder')}
+                  />
+                </Field>
+              </FieldGroup>
+
+              {errorMsg ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{errorMsg}</AlertDescription>
+                </Alert>
+              ) : null}
+
+              <div className="flex flex-col gap-2">
+                <Button type="submit" disabled={submitting} className="h-10 w-full">
+                  {submitting ? (
+                    <Loader2
+                      className="animate-spin"
+                      data-icon="inline-start"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <span>{translate(locale, 'auth.forgotSubmitBtn')}</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setForgotMode(false);
+                    setErrorMsg(null);
+                  }}
+                >
+                  {translate(locale, 'auth.backToLoginBtn')}
+                </Button>
+              </div>
+            </form>
+          )
         ) : (
           <>
             <Tabs
@@ -331,9 +481,24 @@ export function LoginModal({
                 </TabsContent>
 
                 <Field>
-                  <FieldLabel htmlFor="auth-password">
-                    {translate(locale, 'auth.passwordLabel')}
-                  </FieldLabel>
+                  <div className="flex items-center justify-between gap-2">
+                    <FieldLabel htmlFor="auth-password">
+                      {translate(locale, 'auth.passwordLabel')}
+                    </FieldLabel>
+                    {tab === 'login' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForgotMode(true);
+                          setForgotSent(false);
+                          setErrorMsg(null);
+                        }}
+                        className="cursor-pointer text-xs font-medium text-primary hover:underline"
+                      >
+                        {translate(locale, 'auth.forgotLink')}
+                      </button>
+                    ) : null}
+                  </div>
                   <Input
                     id="auth-password"
                     name="password"

@@ -124,6 +124,24 @@ export type UserRole = 'patient' | 'therapist' | 'admin';
 
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected';
 
+export type PasswordResetStatus = 'pending' | 'resolved' | 'dismissed';
+
+export interface PasswordResetItem {
+  id: string;
+  userId: string;
+  username: string;
+  userName: string;
+  role: UserRole;
+  phone?: string | null;
+  email?: string | null;
+  identifierSubmitted: string;
+  userNote?: string | null;
+  status: PasswordResetStatus;
+  adminNote?: string | null;
+  createdAt: string;
+  resolvedAt?: string | null;
+}
+
 export type SubscriptionStatus = 'inactive' | 'active' | 'expired';
 
 export type MobileBankingMethod = 'bkash' | 'nagad' | 'rocket';
@@ -199,6 +217,7 @@ export interface AdminSummary {
   approvedCount: number;
   rejectedCount: number;
   pendingPaymentsCount: number;
+  pendingResetsCount: number;
   diagnosisPaidCount: number;
   diagnosisRevenueBdt: number;
   activeSubscriptionsCount: number;
@@ -211,6 +230,7 @@ export interface AdminOverviewData {
   summary: AdminSummary;
   users: AdminUserRecord[];
   paymentRequests: PaymentRequestItem[];
+  passwordResets: PasswordResetItem[];
   sessionLogs: AdminSessionLog[];
   reviews: ReviewItem[];
 }

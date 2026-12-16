@@ -46,6 +46,22 @@ interface MockPayment {
   reviewed_at: string | null;
 }
 
+interface MockReset {
+  id: string;
+  user_id: string;
+  username: string;
+  user_name: string;
+  role: 'patient' | 'therapist' | 'admin';
+  phone: string | null;
+  email: string | null;
+  identifier_submitted: string;
+  user_note: string | null;
+  status: 'pending' | 'resolved' | 'dismissed';
+  admin_note: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
 async function installProductionApiMock(page: Page) {
   const now = new Date().toISOString();
   const users: MockUser[] = [
@@ -96,6 +112,7 @@ async function installProductionApiMock(page: Page) {
     session_key: string;
     created_at: string;
   }> = [];
+  const passwordResets: MockReset[] = [];
   const consumedKeys = new Set<string>();
 
   const formatUser = (u: MockUser) => ({
@@ -245,6 +262,55 @@ async function installProductionApiMock(page: Page) {
         });
       }
 
+      if (path === '/auth/forgot-password' && method === 'POST') {
+        const rawIdentifier = String(body.identifier ?? '').trim();
+        if (rawIdentifier.length < 3) {
+          return json(422, { detail: 'Please enter a valid username, phone, or email.' });
+        }
+        const normalized = rawIdentifier.toLowerCase();
+        const digits = rawIdentifier.replace(/[^\d+]/g, '');
+        const target = users.find((u) => {
+          if (u.username.toLowerCase() === normalized) return true;
+          if ((u.email ?? '').toLowerCase() === normalized) return true;
+          return Boolean(
+            u.phone &&
+              (u.phone === rawIdentifier ||
+                u.phone === digits ||
+                u.phone.slice(-10) === digits.slice(-10)),
+          );
+        });
+        if (target && target.role !== 'admin' && target.approval_status !== 'rejected') {
+          const existing = passwordResets.find(
+            (r) => r.user_id === target.id && r.status === 'pending',
+          );
+          if (!existing) {
+            passwordResets.unshift({
+              id: `rst-${passwordResets.length + 1}`,
+              user_id: target.id,
+              username: target.username,
+              user_name: target.name,
+              role: target.role,
+              phone: target.phone,
+              email: target.email,
+              identifier_submitted: rawIdentifier,
+              user_note: (body.note as string) || null,
+              status: 'pending',
+              admin_note: null,
+              created_at: new Date().toISOString(),
+              resolved_at: null,
+            });
+          } else {
+            existing.identifier_submitted = rawIdentifier;
+            if (body.note) existing.user_note = String(body.note);
+          }
+        }
+        return json(200, {
+          status: 'submitted',
+          message:
+            'If a matching account exists, the administrator has been notified to reset your password and contact you.',
+        });
+      }
+
       if (path === '/auth/me' && method === 'GET') {
         if (!currentUser || currentUser.approval_status !== 'approved') {
           return json(401, { detail: 'Authentication required' });
@@ -369,6 +435,7 @@ async function installProductionApiMock(page: Page) {
               approved_count,
               rejected_count,
               pending_payments_count: payments.filter((p) => p.status === 'pending').length,
+              pending_resets_count: passwordResets.filter((r) => r.status === 'pending').length,
               diagnosis_paid_count,
               diagnosis_revenue_bdt: diagnosis_paid_count * 50,
               active_subscriptions_count,
@@ -381,6 +448,7 @@ async function installProductionApiMock(page: Page) {
               ...formatEntitlements(u),
             })),
             payment_requests: payments,
+            password_resets: passwordResets,
             session_logs: sessionLogs,
             reviews,
           });
@@ -432,6 +500,69 @@ async function installProductionApiMock(page: Page) {
             }
           }
           return json(200, pay);
+        }
+
+        const resetResolveMatch = path.match(/^\/admin\/password-resets\/([^/]+)\/resolve$/);
+        if (resetResolveMatch && method === 'POST') {
+          const [, rid] = resetResolveMatch;
+          const reqItem = passwordResets.find((r) => r.id === rid);
+          if (!reqItem) return json(404, { detail: 'Password reset request not found' });
+          const target = users.find((u) => u.id === reqItem.user_id);
+          if (!target) return json(404, { detail: 'User not found' });
+          if (target.role === 'admin' || target.username === 'admin') {
+            return json(400, {
+              detail: 'Admin password must be changed directly via SQL on the server.',
+            });
+          }
+          const newPassword = String(body.new_password ?? '').trim();
+          if (newPassword.length < 8) {
+            return json(422, { detail: 'New password must be at least 8 characters.' });
+          }
+          target.password = newPassword;
+          reqItem.status = 'resolved';
+          reqItem.admin_note = (body.note as string) || null;
+          reqItem.resolved_at = new Date().toISOString();
+          return json(200, reqItem);
+        }
+
+        const resetDismissMatch = path.match(/^\/admin\/password-resets\/([^/]+)\/dismiss$/);
+        if (resetDismissMatch && method === 'POST') {
+          const [, rid] = resetDismissMatch;
+          const reqItem = passwordResets.find((r) => r.id === rid);
+          if (!reqItem) return json(404, { detail: 'Password reset request not found' });
+          reqItem.status = 'dismissed';
+          reqItem.admin_note = (body.note as string) || null;
+          reqItem.resolved_at = new Date().toISOString();
+          return json(200, reqItem);
+        }
+
+        const directResetMatch = path.match(/^\/admin\/users\/([^/]+)\/set-password$/);
+        if (directResetMatch && method === 'POST') {
+          const [, uid] = directResetMatch;
+          const target = users.find((u) => u.id === uid);
+          if (!target) return json(404, { detail: 'Account not found' });
+          if (target.role === 'admin' || target.username === 'admin') {
+            return json(400, {
+              detail: 'Admin password must be changed directly via SQL on the server.',
+            });
+          }
+          const newPassword = String(body.new_password ?? '').trim();
+          if (newPassword.length < 8) {
+            return json(422, { detail: 'New password must be at least 8 characters.' });
+          }
+          target.password = newPassword;
+          const resolvedAt = new Date().toISOString();
+          for (const reqItem of passwordResets) {
+            if (reqItem.user_id === target.id && reqItem.status === 'pending') {
+              reqItem.status = 'resolved';
+              reqItem.admin_note = (body.note as string) || 'Password reset directly by admin.';
+              reqItem.resolved_at = resolvedAt;
+            }
+          }
+          return json(200, {
+            user: formatUser(target),
+            ...formatEntitlements(target),
+          });
         }
       }
 
@@ -513,6 +644,7 @@ test('production UI hides demo accounts, disables autofill, and isolates role na
 test('real registration (patient & therapist), admin approval, mobile banking (01320356909) verification, therapy, and review', async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.goto('/');
   await page.locator('header [data-hydrated="true"]').waitFor();
   const nav = page.locator('header nav');
@@ -668,4 +800,52 @@ test('real registration (patient & therapist), admin approval, mobile banking (0
   await expect(dialog).toBeHidden();
   await expect(nav.getByRole('link', { name: 'Therapist' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Patient' })).toHaveCount(0);
+
+  // 8. Forgot Password -> Admin notification -> Admin sets new password -> User signs in
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await page.goto('/');
+  await nav.getByRole('button', { name: /Sign In|সাইন ইন/i }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: /Forgot password\?/i }).click();
+  await expect(dialog.getByLabel(/Username, phone, or email/i)).toHaveValue('');
+  await dialog.getByLabel(/Username, phone, or email/i).fill('+8801811223344');
+  await dialog.getByLabel(/Optional note for admin/i).fill('Please WhatsApp me the reset password.');
+  await dialog.getByRole('button', { name: 'Notify Admin to Reset Password' }).click();
+  await expect(dialog.getByText('Password Reset Request Sent')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Back to Sign In' }).click();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  await page.goto('/admin');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await dialog.getByLabel(/Username, phone, or email/i).fill('admin');
+  await dialog.getByLabel('Password').fill('adminadmin');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog).toBeHidden();
+
+  await expect(
+    page.getByText(/1 pending password reset request\(s\) need admin action\./i),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Review Requests' }).click();
+  await expect(page.getByText('@rafi_real').first()).toBeVisible();
+  await page.getByPlaceholder('New password (8+ chars)').fill('NewPass#2026');
+  await page.getByRole('button', { name: 'Set Password' }).click();
+  await expect(page.getByText(/Password Updated · Ready to Convey/i)).toBeVisible();
+  await expect(page.getByText('NewPass#2026').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Copy Message for User' })).toBeVisible();
+
+  await nav.getByRole('button', { name: /Sign Out|লগআউট/i }).click();
+  await page.goto('/practice');
+  await page.locator('main [data-hydrated="true"]').waitFor();
+  await page.getByRole('button', { name: /English/i }).click();
+  await page.locator('main').getByRole('button', { name: 'Sign In' }).click();
+  await dialog.getByLabel(/Username, phone, or email/i).fill('rafi_real');
+  await dialog.getByLabel('Password').fill('RealPass#2026');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog.getByRole('alert')).toContainText(/Invalid/i);
+
+  await dialog.getByLabel('Password').fill('NewPass#2026');
+  await dialog.getByRole('button', { name: 'Sign In' }).last().click();
+  await expect(dialog).toBeHidden();
+  await expect(nav.getByRole('link', { name: 'Patient' })).toBeVisible();
 });

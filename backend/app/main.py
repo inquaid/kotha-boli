@@ -36,6 +36,7 @@ from app.db import (
     SUBSCRIPTION_PLAN_ID,
     SUBSCRIPTION_SESSIONS_LIMIT,
     Entitlement,
+    PasswordResetRequest,
     PaymentRequest,
     Review,
     SessionConsumption,
@@ -60,9 +61,10 @@ DEFAULT_ORIGINS = [
 
 MAX_AUDIO_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB per recording
 
-# 8 failed sign-ins per identifier+IP / 10 min; 10 registrations per IP / hour.
+# 8 failed sign-ins per identifier+IP / 10 min; 10 registrations per IP / hour; 6 password resets per IP / hour.
 login_failures = SlidingWindowLimiter(max_events=8, window_seconds=600)
 register_attempts = SlidingWindowLimiter(max_events=10, window_seconds=3600)
+forgot_attempts = SlidingWindowLimiter(max_events=6, window_seconds=3600)
 
 
 def _allowed_origins() -> list[str]:
@@ -298,6 +300,37 @@ class AdminDecisionRequest(BaseModel):
     note: str | None = Field(default=None, max_length=250)
 
 
+class ForgotPasswordRequest(BaseModel):
+    identifier: str = Field(..., min_length=2, max_length=160)
+    note: str | None = Field(default=None, max_length=250)
+
+
+class ForgotPasswordResponse(BaseModel):
+    status: str
+    message: str
+
+
+class AdminSetPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=8, max_length=128)
+    note: str | None = Field(default=None, max_length=250)
+
+
+class PasswordResetResponse(BaseModel):
+    id: str
+    user_id: str
+    username: str
+    user_name: str
+    role: str
+    phone: str | None = None
+    email: str | None = None
+    identifier_submitted: str
+    user_note: str | None = None
+    status: str
+    admin_note: str | None = None
+    created_at: str
+    resolved_at: str | None = None
+
+
 class AdminUserRecordResponse(BaseModel):
     user: UserProfileResponse
     diagnosis: DiagnosisEntitlementResponse
@@ -322,6 +355,7 @@ class AdminSummaryResponse(BaseModel):
     approved_count: int
     rejected_count: int
     pending_payments_count: int = 0
+    pending_resets_count: int = 0
     diagnosis_paid_count: int
     diagnosis_revenue_bdt: int
     active_subscriptions_count: int
@@ -334,8 +368,43 @@ class AdminOverviewResponse(BaseModel):
     summary: AdminSummaryResponse
     users: list[AdminUserRecordResponse]
     payment_requests: list[PaymentRequestResponse] = []
+    password_resets: list[PasswordResetResponse] = []
     session_logs: list[AdminSessionLogResponse]
     reviews: list[ReviewItemResponse]
+
+
+def _find_user_by_identifier(raw_identifier: str, session: Session) -> User | None:
+    clean_lower = raw_identifier.strip().lower()
+    clean_phone = normalize_phone(raw_identifier)
+    return session.exec(
+        select(User).where(
+            or_(
+                User.username == clean_lower,
+                func.lower(User.email) == clean_lower,
+                User.phone == clean_phone,
+            )
+        )
+    ).first()
+
+
+def _format_password_reset(
+    req: PasswordResetRequest, user: User | None
+) -> PasswordResetResponse:
+    return PasswordResetResponse(
+        id=req.id,
+        user_id=req.user_id,
+        username=user.username if user else req.user_id,
+        user_name=user.name if user else req.user_id,
+        role=user.role if user else "patient",
+        phone=user.phone if user else None,
+        email=user.email if user else None,
+        identifier_submitted=req.identifier_submitted,
+        user_note=req.user_note,
+        status=req.status,
+        admin_note=req.admin_note,
+        created_at=_as_utc(req.created_at).isoformat(),
+        resolved_at=_as_utc(req.resolved_at).isoformat() if req.resolved_at else None,
+    )
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -514,16 +583,7 @@ def login(
     limiter_key = f"{client_ip(request)}|{clean_lower}"
     if login_failures.is_blocked(limiter_key):
         raise too_many_requests("Too many failed sign-in attempts. Please wait 10 minutes and try again.")
-    clean_phone = normalize_phone(raw_identifier)
-    user = session.exec(
-        select(User).where(
-            or_(
-                User.username == clean_lower,
-                func.lower(User.email) == clean_lower,
-                User.phone == clean_phone,
-            )
-        )
-    ).first()
+    user = _find_user_by_identifier(raw_identifier, session)
 
     if user is None or not verify_password(body.password, user.password_hash):
         login_failures.record(limiter_key)
@@ -621,6 +681,44 @@ def register(
     )
 
 
+@app.post("/auth/forgot-password", response_model=ForgotPasswordResponse)
+def forgot_password(
+    body: ForgotPasswordRequest,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> ForgotPasswordResponse:
+    """Create a pending password reset notification for admin without leaking account existence."""
+    ip_key = client_ip(request)
+    if forgot_attempts.is_blocked(ip_key):
+        raise too_many_requests("Too many reset requests from this network. Please try again later.")
+    forgot_attempts.record(ip_key)
+
+    identifier = body.identifier.strip()
+    user = _find_user_by_identifier(identifier, session)
+    if user is not None and user.role != "admin" and user.approval_status != "rejected":
+        existing_pending = session.exec(
+            select(PasswordResetRequest).where(
+                PasswordResetRequest.user_id == user.id,
+                PasswordResetRequest.status == "pending",
+            )
+        ).first()
+        if existing_pending is None:
+            session.add(
+                PasswordResetRequest(
+                    user_id=user.id,
+                    identifier_submitted=identifier,
+                    user_note=(body.note.strip() if body.note and body.note.strip() else None),
+                    status="pending",
+                )
+            )
+            session.commit()
+
+    return ForgotPasswordResponse(
+        status="submitted",
+        message="If a matching account exists, an admin notification has been sent. The admin will set a new password and contact you.",
+    )
+
+
 @app.get("/auth/me", response_model=AuthSessionResponse)
 def auth_me(
     claims: dict = Depends(get_required_token_payload),
@@ -711,6 +809,14 @@ def admin_overview(
     ]
     pending_payments_count = sum(1 for p in all_payments if p.status == "pending")
 
+    all_resets = session.exec(
+        select(PasswordResetRequest).order_by(PasswordResetRequest.created_at.desc())
+    ).all()
+    reset_items = [
+        _format_password_reset(r, user_by_id.get(r.user_id)) for r in all_resets
+    ]
+    pending_resets_count = sum(1 for r in all_resets if r.status == "pending")
+
     reviews = session.exec(select(Review).order_by(Review.created_at.desc())).all()
     review_items = [
         ReviewItemResponse(
@@ -733,6 +839,7 @@ def admin_overview(
             approved_count=approved_count,
             rejected_count=rejected_count,
             pending_payments_count=pending_payments_count,
+            pending_resets_count=pending_resets_count,
             diagnosis_paid_count=diagnosis_paid_count,
             diagnosis_revenue_bdt=diagnosis_paid_count * DIAGNOSIS_FEE_BDT,
             active_subscriptions_count=active_subscriptions_count,
@@ -742,6 +849,7 @@ def admin_overview(
         ),
         users=user_records,
         payment_requests=payment_items,
+        password_resets=reset_items,
         session_logs=session_logs,
         reviews=review_items,
     )
@@ -802,6 +910,97 @@ def admin_delete_review(
     session.delete(review)
     session.commit()
     return {"status": "deleted", "id": review_id}
+
+
+@app.post("/admin/password-resets/{reset_id}/resolve", response_model=PasswordResetResponse)
+def admin_resolve_password_reset(
+    reset_id: str,
+    body: AdminSetPasswordRequest,
+    _admin: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> PasswordResetResponse:
+    """Admin sets a new password for a user's reset request and marks it resolved."""
+    req = session.get(PasswordResetRequest, reset_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="Password reset request not found")
+
+    user, _ = _get_user_and_entitlement(req.user_id, session)
+    if user.role == "admin":
+        raise HTTPException(status_code=400, detail="Use SQL script to rotate admin password")
+
+    new_pass = body.new_password.strip()
+    if len(new_pass) < 8:
+        raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
+
+    user.password_hash = hash_password(new_pass)
+    req.status = "resolved"
+    req.admin_note = body.note.strip() if body.note and body.note.strip() else None
+    req.resolved_at = utc_now()
+    session.add(user)
+    session.add(req)
+    session.commit()
+    session.refresh(req)
+    return _format_password_reset(req, user)
+
+
+@app.post("/admin/password-resets/{reset_id}/dismiss", response_model=PasswordResetResponse)
+def admin_dismiss_password_reset(
+    reset_id: str,
+    body: AdminDecisionRequest | None = None,
+    _admin: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> PasswordResetResponse:
+    """Dismiss a password reset notification without changing the user's password."""
+    req = session.get(PasswordResetRequest, reset_id)
+    if req is None:
+        raise HTTPException(status_code=404, detail="Password reset request not found")
+
+    user = session.get(User, req.user_id)
+    req.status = "dismissed"
+    req.admin_note = body.note.strip() if body and body.note and body.note.strip() else "Dismissed by admin."
+    req.resolved_at = utc_now()
+    session.add(req)
+    session.commit()
+    session.refresh(req)
+    return _format_password_reset(req, user)
+
+
+@app.post("/admin/users/{user_id}/set-password", response_model=AdminUserRecordResponse)
+def admin_set_user_password(
+    user_id: str,
+    body: AdminSetPasswordRequest,
+    _admin: dict = Depends(require_admin_claims),
+    session: Session = Depends(get_session),
+) -> AdminUserRecordResponse:
+    """Allow admin to directly set any non-admin user's password and auto-resolve open reset requests."""
+    user, ent = _get_user_and_entitlement(user_id, session)
+    if user.role == "admin":
+        raise HTTPException(status_code=400, detail="Use SQL script to rotate admin password")
+
+    new_pass = body.new_password.strip()
+    if len(new_pass) < 8:
+        raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
+
+    now = utc_now()
+    user.password_hash = hash_password(new_pass)
+    session.add(user)
+
+    open_resets = session.exec(
+        select(PasswordResetRequest).where(
+            PasswordResetRequest.user_id == user.id,
+            PasswordResetRequest.status == "pending",
+        )
+    ).all()
+    for req in open_resets:
+        req.status = "resolved"
+        req.admin_note = body.note.strip() if body.note and body.note.strip() else "Password updated by admin."
+        req.resolved_at = now
+        session.add(req)
+
+    session.commit()
+    session.refresh(user)
+    diag, sub = _format_entitlements(ent, session)
+    return AdminUserRecordResponse(user=_format_user(user), diagnosis=diag, subscription=sub)
 
 
 def _submit_payment_request(

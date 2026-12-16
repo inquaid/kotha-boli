@@ -33,7 +33,7 @@ import { PaymentStatusNotice } from '@/components/billing/PaymentStatusNotice';
 import { AudioCueButton } from '@/components/practice/AudioCueButton';
 import { DEFAULT_PROMPT_SENTENCES } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
-import { ASR_API_BASE } from '@/lib/api-client';
+import { ASR_API_BASE, extractApiErrorDetail } from '@/lib/api-client';
 import { loadAppState } from '@/lib/demo-store';
 import type {
   Locale,
@@ -159,11 +159,12 @@ export function SpeakFirstPanel({
       });
 
       if (!response.ok) {
-        const errPayload = (await response.json().catch(() => null)) as {
-          detail?: string;
-        } | null;
+        const errPayload = await response.json().catch(() => null);
         setMicWarning(
-          errPayload?.detail || translate(locale, 'speak.micBackendOffline'),
+          extractApiErrorDetail(
+            errPayload,
+            translate(locale, 'speak.micBackendOffline'),
+          ),
         );
         return;
       }

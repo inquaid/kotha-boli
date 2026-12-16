@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
+  Bell,
   CheckCircle2,
+  Copy,
   Eye,
   KeyRound,
   Languages,
@@ -53,12 +55,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { INITIAL_APP_STATE } from '@/data/speech-demo-data';
 import { translate } from '@/i18n';
 import {
+  adminSetUserPasswordApi,
   approvePaymentApi,
   approveUserApi,
   deleteReviewApi,
+  dismissPasswordResetApi,
   fetchAdminOverviewApi,
   rejectPaymentApi,
   rejectUserApi,
+  resolvePasswordResetApi,
 } from '@/lib/api-client';
 import { APP_STATE_EVENT, loadAppState, saveAppState } from '@/lib/demo-store';
 import type {
@@ -67,6 +72,8 @@ import type {
   ApprovalStatus,
   KothaBoliAppState,
   Locale,
+  PasswordResetItem,
+  PasswordResetStatus,
   PaymentRequestItem,
 } from '@/types/kotha-boli';
 
@@ -101,6 +108,23 @@ export function AdminIsland() {
     {},
   );
   const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState('approvals');
+  const [resetPasswordById, setResetPasswordById] = useState<
+    Record<string, string>
+  >({});
+  const [resetNoteById, setResetNoteById] = useState<Record<string, string>>(
+    {},
+  );
+  const [busyResetId, setBusyResetId] = useState<string | null>(null);
+  const [directNewPassword, setDirectNewPassword] = useState('');
+  const [directResetBusy, setDirectResetBusy] = useState(false);
+  const [conveyCredentials, setConveyCredentials] = useState<{
+    userName: string;
+    username: string;
+    phone?: string | null;
+    email?: string | null;
+    newPassword: string;
+  } | null>(null);
   const [inspectedUser, setInspectedUser] = useState<AdminUserRecord | null>(
     null,
   );
@@ -231,6 +255,108 @@ export function AdminIsland() {
     }
   };
 
+  const copyCredentialsMessage = async (creds: {
+    userName: string;
+    username: string;
+    phone?: string | null;
+    email?: string | null;
+    newPassword: string;
+  }) => {
+    const msg = `Kotha Boli account password reset for ${creds.userName} (@${creds.username}). New Password: ${creds.newPassword}`;
+    try {
+      await navigator.clipboard.writeText(msg);
+      toast.success(translate(locale, 'admin.copiedCredentialsToast'));
+    } catch {
+      toast.info(msg);
+    }
+  };
+
+  const handleResolveReset = async (req: PasswordResetItem) => {
+    if (!token) return;
+    const newPassword = (resetPasswordById[req.id] ?? '').trim();
+    if (newPassword.length < 8) {
+      toast.error('New password must be at least 8 characters');
+      return;
+    }
+    setBusyResetId(req.id);
+    try {
+      await resolvePasswordResetApi(token, req.id, {
+        newPassword,
+        note: resetNoteById[req.id] ?? '',
+      });
+      setConveyCredentials({
+        userName: req.userName,
+        username: req.username,
+        phone: req.phone,
+        email: req.email,
+        newPassword,
+      });
+      setResetPasswordById((prev) => ({ ...prev, [req.id]: '' }));
+      setResetNoteById((prev) => ({ ...prev, [req.id]: '' }));
+      toast.success(
+        translate(locale, 'admin.resetResolvedToast', { name: req.userName }),
+      );
+      await refreshOverview(token);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Unable to set new password',
+      );
+    } finally {
+      setBusyResetId(null);
+    }
+  };
+
+  const handleDismissReset = async (req: PasswordResetItem) => {
+    if (!token) return;
+    setBusyResetId(req.id);
+    try {
+      await dismissPasswordResetApi(token, req.id, resetNoteById[req.id]);
+      toast.success(
+        translate(locale, 'admin.resetDismissedToast', { name: req.userName }),
+      );
+      await refreshOverview(token);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Unable to dismiss request',
+      );
+    } finally {
+      setBusyResetId(null);
+    }
+  };
+
+  const handleDirectSetPassword = async (record: AdminUserRecord) => {
+    if (!token) return;
+    const newPassword = directNewPassword.trim();
+    if (newPassword.length < 8) {
+      toast.error('New password must be at least 8 characters');
+      return;
+    }
+    setDirectResetBusy(true);
+    try {
+      await adminSetUserPasswordApi(token, record.user.id, { newPassword });
+      setConveyCredentials({
+        userName: record.user.name,
+        username: record.user.username,
+        phone: record.user.phone,
+        email: record.user.email,
+        newPassword,
+      });
+      setDirectNewPassword('');
+      toast.success(
+        translate(locale, 'admin.resetResolvedToast', {
+          name: record.user.name,
+        }),
+      );
+      await refreshOverview(token);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Unable to set user password',
+      );
+    } finally {
+      setDirectResetBusy(false);
+    }
+  };
+
   if (!hydrated || !isAdmin) {
     return (
       <section
@@ -286,6 +412,8 @@ export function AdminIsland() {
   );
   const paymentRequests = overview?.paymentRequests ?? [];
   const pendingPayments = paymentRequests.filter((p) => p.status === 'pending');
+  const passwordResets = overview?.passwordResets ?? [];
+  const pendingResets = passwordResets.filter((r) => r.status === 'pending');
   const filteredUsers = users.filter((rec) => {
     const matchesStatus =
       statusFilter === 'all' || rec.user.approvalStatus === statusFilter;
@@ -335,6 +463,26 @@ export function AdminIsland() {
     }
     return items;
   });
+
+  const resetStatusBadge = (status: PasswordResetStatus) => {
+    if (status === 'pending') {
+      return (
+        <Badge className="bg-cue-surface text-cue-foreground">
+          {translate(locale, 'admin.statusPending')}
+        </Badge>
+      );
+    }
+    if (status === 'dismissed') {
+      return (
+        <Badge variant="outline">{translate(locale, 'admin.dismissBtn')}</Badge>
+      );
+    }
+    return (
+      <Badge className="bg-positive-surface text-positive-foreground">
+        Resolved
+      </Badge>
+    );
+  };
 
   const statusBadge = (status?: ApprovalStatus) => {
     if (status === 'pending') {
@@ -480,7 +628,35 @@ export function AdminIsland() {
         </div>
       </div>
 
-      <Tabs defaultValue="approvals" className="flex flex-col gap-5">
+      {pendingResets.length > 0 ? (
+        <div
+          role="status"
+          className="flex flex-col gap-3 rounded-xl border border-cue/45 bg-cue-surface/45 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-center gap-2.5 text-sm font-medium text-foreground">
+            <Bell className="size-4 shrink-0 text-cue-foreground" aria-hidden="true" />
+            <span>
+              {translate(locale, 'admin.resetBannerTitle', {
+                count: pendingResets.length,
+              })}
+            </span>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setActiveTab('resets')}
+          >
+            <KeyRound data-icon="inline-start" aria-hidden="true" />
+            <span>{translate(locale, 'admin.resetBannerBtn')}</span>
+          </Button>
+        </div>
+      ) : null}
+
+      <Tabs
+        value={activeTab}
+        onValueChange={setActiveTab}
+        className="flex flex-col gap-5"
+      >
         <TabsList className="flex h-auto w-full flex-wrap justify-start gap-1 rounded-xl p-1">
           <TabsTrigger value="approvals" className="gap-1.5 px-3 py-2 text-xs sm:text-sm">
             <span>{translate(locale, 'admin.tabApprovals')}</span>
@@ -501,6 +677,14 @@ export function AdminIsland() {
             {pendingPayments.length > 0 ? (
               <Badge className="bg-cue-surface px-1.5 text-cue-foreground tabular-nums">
                 {pendingPayments.length}
+              </Badge>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="resets" className="gap-1.5 px-3 py-2 text-xs sm:text-sm">
+            <span>{translate(locale, 'admin.tabResets')}</span>
+            {pendingResets.length > 0 ? (
+              <Badge className="bg-cue-surface px-1.5 text-cue-foreground tabular-nums">
+                {pendingResets.length}
               </Badge>
             ) : null}
           </TabsTrigger>
@@ -950,6 +1134,232 @@ export function AdminIsland() {
           </Card>
         </TabsContent>
 
+        <TabsContent value="resets" className="mt-0 flex flex-col gap-5">
+          {conveyCredentials ? (
+            <div
+              role="status"
+              className="flex flex-col gap-3 rounded-xl border border-positive/40 bg-positive-surface/45 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-foreground">
+                  {translate(locale, 'admin.conveyTitle', {
+                    name: conveyCredentials.userName,
+                  })}
+                </h3>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setConveyCredentials(null)}
+                >
+                  {translate(locale, 'admin.dismissBtn')}
+                </Button>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {translate(locale, 'admin.conveyDesc')}
+              </p>
+              <div className="grid grid-cols-1 gap-2 rounded-lg border border-border bg-card p-3 text-xs sm:grid-cols-3">
+                <div>
+                  <span className="text-muted-foreground">Username</span>
+                  <p className="font-mono font-semibold text-foreground">
+                    @{conveyCredentials.username}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Contact</span>
+                  <p className="font-medium text-foreground">
+                    {conveyCredentials.phone || '—'} · {conveyCredentials.email || '—'}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">New Password</span>
+                  <p className="font-mono text-sm font-bold text-primary">
+                    {conveyCredentials.newPassword}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => void copyCredentialsMessage(conveyCredentials)}
+                >
+                  <Copy data-icon="inline-start" aria-hidden="true" />
+                  <span>{translate(locale, 'admin.copyCredentialsBtn')}</span>
+                </Button>
+                {conveyCredentials.email ? (
+                  <Button asChild type="button" size="sm" variant="outline">
+                    <a
+                      href={`mailto:${conveyCredentials.email}?subject=${encodeURIComponent(
+                        'Kotha Boli Password Reset',
+                      )}&body=${encodeURIComponent(
+                        `Hello ${conveyCredentials.userName},\n\nYour Kotha Boli password has been reset.\nUsername: ${conveyCredentials.username}\nNew Password: ${conveyCredentials.newPassword}\n\nPlease sign in at https://kothaboli.navojatralabs.com`,
+                      )}`}
+                    >
+                      Email User
+                    </a>
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{translate(locale, 'admin.resetsTitle')}</CardTitle>
+              <CardDescription>
+                {translate(locale, 'admin.resetsDesc')}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {pendingResets.length === 0 ? (
+                <div className="rounded-xl border border-border bg-muted/25 p-5 text-sm text-muted-foreground">
+                  {translate(locale, 'admin.resetsEmpty')}
+                </div>
+              ) : (
+                pendingResets.map((req) => {
+                  const isBusy = busyResetId === req.id;
+                  return (
+                    <div
+                      key={req.id}
+                      data-reset-id={req.id}
+                      className="flex flex-col gap-3 rounded-xl border border-cue/35 bg-cue-surface/35 p-4 lg:flex-row lg:items-center lg:justify-between"
+                    >
+                      <div className="flex flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-base font-bold text-foreground">
+                            {req.userName}
+                          </span>
+                          <Badge variant="outline">@{req.username}</Badge>
+                          <Badge variant="secondary">{req.role}</Badge>
+                          {resetStatusBadge(req.status)}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-foreground">
+                          <span>Phone: {req.phone || '—'}</span>
+                          <span>Email: {req.email || '—'}</span>
+                          <span className="text-muted-foreground">
+                            Submitted: {req.identifierSubmitted}
+                          </span>
+                          <span className="text-muted-foreground tabular-nums">
+                            {formatShortDate(req.createdAt)}
+                          </span>
+                        </div>
+                        {req.userNote ? (
+                          <p className="text-xs text-muted-foreground">
+                            Note: {req.userNote}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          type="text"
+                          autoComplete="off"
+                          value={resetPasswordById[req.id] ?? ''}
+                          onChange={(e) =>
+                            setResetPasswordById((prev) => ({
+                              ...prev,
+                              [req.id]: e.target.value,
+                            }))
+                          }
+                          placeholder={translate(
+                            locale,
+                            'admin.newPasswordPlaceholder',
+                          )}
+                          aria-label={translate(
+                            locale,
+                            'admin.newPasswordPlaceholder',
+                          )}
+                          className="h-9 w-full bg-card font-mono sm:w-48"
+                        />
+                        <Input
+                          type="text"
+                          autoComplete="off"
+                          value={resetNoteById[req.id] ?? ''}
+                          onChange={(e) =>
+                            setResetNoteById((prev) => ({
+                              ...prev,
+                              [req.id]: e.target.value,
+                            }))
+                          }
+                          placeholder={translate(locale, 'admin.notePlaceholder')}
+                          aria-label={translate(locale, 'admin.notePlaceholder')}
+                          className="h-9 w-full bg-card sm:w-44"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={isBusy}
+                          onClick={() => void handleResolveReset(req)}
+                        >
+                          <KeyRound data-icon="inline-start" aria-hidden="true" />
+                          <span>{translate(locale, 'admin.setPasswordBtn')}</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isBusy}
+                          onClick={() => void handleDismissReset(req)}
+                        >
+                          <span>{translate(locale, 'admin.dismissBtn')}</span>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </CardContent>
+          </Card>
+
+          {passwordResets.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{translate(locale, 'admin.tabResets')}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>User</TableHead>
+                      <TableHead>Contact</TableHead>
+                      <TableHead>Submitted As</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Note</TableHead>
+                      <TableHead>Date</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {passwordResets.map((req) => (
+                      <TableRow key={req.id}>
+                        <TableCell>
+                          <span className="font-medium">{req.userName}</span>{' '}
+                          <span className="text-xs text-muted-foreground">
+                            (@{req.username})
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {req.phone || '—'} · {req.email || '—'}
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          {req.identifierSubmitted}
+                        </TableCell>
+                        <TableCell>{resetStatusBadge(req.status)}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {req.adminNote || req.userNote || '—'}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground tabular-nums">
+                          {formatShortDate(req.createdAt)}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          ) : null}
+        </TabsContent>
+
         <TabsContent value="sessions" className="mt-0 flex flex-col gap-5">
           <Card>
             <CardHeader>
@@ -1084,7 +1494,10 @@ export function AdminIsland() {
       <Dialog
         open={Boolean(inspectedUser)}
         onOpenChange={(open) => {
-          if (!open) setInspectedUser(null);
+          if (!open) {
+            setInspectedUser(null);
+            setDirectNewPassword('');
+          }
         }}
       >
         <DialogContent className="sm:max-w-xl">
@@ -1182,7 +1595,56 @@ export function AdminIsland() {
                 )}
               </div>
 
+              {conveyCredentials &&
+              conveyCredentials.username === inspectedUser.user.username ? (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-positive/40 bg-positive-surface/45 px-3 py-2 text-xs"
+                >
+                  <span>
+                    New Password:{' '}
+                    <strong className="font-mono text-primary">
+                      {conveyCredentials.newPassword}
+                    </strong>
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    onClick={() => void copyCredentialsMessage(conveyCredentials)}
+                  >
+                    <Copy data-icon="inline-start" aria-hidden="true" />
+                    <span>{translate(locale, 'admin.copyCredentialsBtn')}</span>
+                  </Button>
+                </div>
+              ) : null}
+
               <DialogFooter>
+                {inspectedUser.user.role !== 'admin' ? (
+                  <div className="mr-auto flex flex-wrap items-center gap-2">
+                    <Input
+                      type="text"
+                      autoComplete="off"
+                      value={directNewPassword}
+                      onChange={(e) => setDirectNewPassword(e.target.value)}
+                      placeholder={translate(
+                        locale,
+                        'admin.newPasswordPlaceholder',
+                      )}
+                      aria-label={translate(locale, 'admin.directResetTitle')}
+                      className="h-8 w-44 font-mono text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      disabled={directResetBusy}
+                      onClick={() => void handleDirectSetPassword(inspectedUser)}
+                    >
+                      <KeyRound data-icon="inline-start" aria-hidden="true" />
+                      <span>{translate(locale, 'admin.setPasswordBtn')}</span>
+                    </Button>
+                  </div>
+                ) : null}
                 {inspectedUser.user.role !== 'admin' ? (
                   <>
                     <Button
