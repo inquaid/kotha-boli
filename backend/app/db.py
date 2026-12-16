@@ -49,19 +49,6 @@ class User(SQLModel, table=True):
     approval_status: str = Field(default="approved", max_length=16)
     approval_note: str | None = Field(default=None, max_length=250)
     reviewed_at: datetime | None = Field(default=None)
-
-
-class PasswordResetRequest(SQLModel, table=True):
-    """User-initiated forgot-password notification handled manually by admin."""
-
-    id: str = Field(default_factory=lambda: f"rst-{uuid.uuid4().hex[:10]}", primary_key=True)
-    user_id: str = Field(index=True, foreign_key="user.id")
-    identifier_submitted: str = Field(max_length=160)
-    user_note: str | None = Field(default=None, max_length=250)
-    status: str = Field(default="pending", max_length=16)  # pending | resolved | dismissed
-    admin_note: str | None = Field(default=None, max_length=250)
-    created_at: datetime = Field(default_factory=utc_now)
-    resolved_at: datetime | None = Field(default=None)
     patient_id: str = Field(max_length=64)
     name: str = Field(max_length=120)
     name_bn: str = Field(max_length=120)
